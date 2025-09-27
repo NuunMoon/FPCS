@@ -24,10 +24,10 @@ cargo build --workspace
 Run the CLI (defaults match the original working program):
 
 ```bash
-./target/debug/fpga-cli \ 
-  --binary /home/debian/blink_green.bin \ 
-  --spi /dev/spidev0.0 \ 
-  --reset-pin 51 \ 
+./target/debug/fpga-cli \
+  --binary /home/debian/blink_green.bin \
+  --spi /dev/spidev0.0 \
+  --reset-pin 51 \
   --cs-pin 5
 ```
 

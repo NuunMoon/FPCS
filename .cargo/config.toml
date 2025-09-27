@@ -4,3 +4,4 @@ linker = "/usr/bin/arm-none-linux-gnueabihf-gcc"
 
 [alias]
 beagle = "run --target armv7-unknown-linux-musleabihf"
+beagle-cli = "run -p fpga-cli --target armv7-unknown-linux-musleabihf"

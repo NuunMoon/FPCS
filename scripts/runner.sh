@@ -1,14 +1,28 @@
 #!/bin/bash
 set -ue
 
-SSH_TARGET=$(yq e .ssh.target "${CARGO_MANIFEST_DIR:-.}"/remote-runner.toml)
+# Allow caller to override SSH target via env
+if [ -n "${SSH_TARGET:-}" ]; then
+	: # use provided SSH_TARGET
+elif [ -n "${CARGO_MANIFEST_DIR:-}" ] && [ -f "${CARGO_MANIFEST_DIR}/remote-runner.toml" ]; then
+	SSH_TARGET=$(yq e .ssh.target "${CARGO_MANIFEST_DIR}/remote-runner.toml")
+elif [ -f "./remote-runner.toml" ]; then
+	SSH_TARGET=$(yq e .ssh.target ./remote-runner.toml)
+else
+	# Try to locate repository root via git and use its remote-runner.toml if present
+	if git_root=$(git rev-parse --show-toplevel 2>/dev/null); then
+		if [ -f "${git_root}/remote-runner.toml" ]; then
+			SSH_TARGET=$(yq e .ssh.target "${git_root}/remote-runner.toml")
+		fi
+	fi
+fi
 
 EXE_PATH="${1}"
 EXE_NAME=$(basename "${EXE_PATH}")
 
 echo "Running the application on $SSH_TARGET"
-
+echo "exe path: $EXE_PATH"
 rsync --info=progress0 --chmod=+x --mkpath "${EXE_PATH}" "${SSH_TARGET}":/tmp/runner/"${EXE_NAME}"
 
 # shellcheck disable=SC2029
-ssh -q "${SSH_TARGET}" "/tmp/runner/${EXE_NAME} --binary /home/debian/blink_green.bin --spi /dev/spidev0.0 --reset-pin 51 --cs-pin 5"
+ssh -q "${SSH_TARGET}" "/tmp/runner/${EXE_NAME} "

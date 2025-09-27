@@ -7,7 +7,7 @@ use std::process;
 #[command(author, version, about)]
 struct Args {
     /// Path to the binary to program
-    #[arg(short, long, default_value = "/home/debian/blink_green.bin")]
+    #[arg(short, long, default_value = "/home/debian/dual_blink.bin")]
     binary: String,
 
     /// SPI device to use
