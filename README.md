@@ -33,6 +33,35 @@ Run the CLI (defaults match the original working program):
 
 See `ice40_example/` for instructions on generating the binary (`.bin`) to be programmed.
 
+Handy commands
+--------------
+
+Build & run on the Beagle (debug):
+
+```bash
+cargo beagle-cli
+```
+
+Build & run in release mode (faster on the target):
+
+```bash
+cargo beagle-cli --release
+```
+
+Pass extra arguments to the remote binary by using `--` after the cargo command. For example, to program a different binary path and pins:
+
+```bash
+cargo beagle-cli -- --binary /home/debian/myprog.bin --reset-pin 50 --cs-pin 6
+```
+
+If you prefer to build locally then copy/run manually:
+
+```bash
+cargo build -p fpga-cli --target armv7-unknown-linux-musleabihf --release
+rsync target/armv7-unknown-linux-musleabihf/release/fpga-cli dev:/tmp/runner/
+ssh dev '/tmp/runner/fpga-cli --binary /home/debian/blink_green.bin --spi /dev/spidev0.0 --reset-pin 51 --cs-pin 5'
+```
+
 Safety
 ------
 - Ensure you have the correct pin wiring. Wrong connections can damage hardware.

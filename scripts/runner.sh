@@ -18,11 +18,19 @@ else
 fi
 
 EXE_PATH="${1}"
-EXE_NAME=$(basename "${EXE_PATH}")
+shift || true
+# If the caller passed extra args (cargo run -- <args>), forward them to the remote binary.
+# Otherwise fall back to the existing default args used for programming.
+if [ "$#" -gt 0 ]; then
+	REMOTE_ARGS="$*"
+fi
 
+EXE_NAME=$(basename "${EXE_PATH}")
 echo "Running the application on $SSH_TARGET"
 echo "exe path: $EXE_PATH"
 rsync --info=progress0 --chmod=+x --mkpath "${EXE_PATH}" "${SSH_TARGET}":/tmp/runner/"${EXE_NAME}"
 
+
+
 # shellcheck disable=SC2029
-ssh -q "${SSH_TARGET}" "/tmp/runner/${EXE_NAME} "
+ssh -q "${SSH_TARGET}" "/tmp/runner/${EXE_NAME} ${REMOTE_ARGS}"
