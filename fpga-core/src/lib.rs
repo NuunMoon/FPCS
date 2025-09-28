@@ -38,10 +38,37 @@ pub struct ProgramOptions<'a> {
     pub cs_pin: u64,
 }
 
-/// Program the FPGA with the binary at `binary_path` using the provided SPI device and GPIO pins.
-///
-/// WARNING: This function preserves the exact sleep timings from the original working program.
-pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
+/// Supported board types. Add new boards here as needed.
+#[derive(Debug, Clone, Copy)]
+pub enum Board {
+    Icebreaker,
+    XilinxSpartan,
+}
+
+/// Board-specific operations. Implementations perform programming sequences,
+/// and later can contain SPI communication or interrupt handling logic.
+pub trait BoardOps {
+    fn program(&self, opts: &ProgramOptions) -> io::Result<usize>;
+}
+
+impl BoardOps for Board {
+    fn program(&self, opts: &ProgramOptions) -> io::Result<usize> {
+        match self {
+            Board::Icebreaker => program_icebreaker(opts),
+            Board::XilinxSpartan => program_xilinx_spartan(opts),
+        }
+    }
+}
+
+/// Program the given `board` using the provided options.
+pub fn program_fpga(board: Board, opts: &ProgramOptions) -> io::Result<usize> {
+    board.program(opts)
+}
+
+// --- board implementations ---
+
+/// Programming sequence for the Lattice iCE40 (Icebreaker) board.
+fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Initialize GPIO pins (also sets direction to output)
     let reset_pin = Gpio::new(opts.reset_pin)?;
     let cs_pin = Gpio::new(opts.cs_pin)?;
@@ -94,4 +121,15 @@ pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
     cs_pin.set_value(1)?;
 
     Ok(total_bytes)
+}
+
+/// Programming for a Xilinx Spartan board. For now this is a placeholder that
+/// performs a simple sleep to emulate a programming delay. Replace with the
+/// real sequence when available.
+fn program_xilinx_spartan(_opts: &ProgramOptions) -> io::Result<usize> {
+    // TODO: implement real programming sequence for Spartan. Keep this simple
+    // placeholder so callers can select the board type and later extend
+    // communication paths.
+    thread::sleep(Duration::from_millis(50));
+    Ok(0)
 }

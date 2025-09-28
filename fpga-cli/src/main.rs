@@ -1,5 +1,5 @@
 use clap::Parser;
-use fpga_core::{program_fpga, ProgramOptions};
+use fpga_core::{program_fpga, BoardOps, ProgramOptions};
 use std::process;
 
 /// Simple CLI for programming an Icebreaker-like devboard over SPI.
@@ -21,6 +21,10 @@ struct Args {
     /// Chip-select GPIO pin number
     #[arg(long, default_value_t = 5u64)]
     cs_pin: u64,
+
+    /// Board type to program: icebreaker or xilinx_spartan
+    #[arg(long, default_value = "icebreaker")]
+    board: String,
 }
 
 fn main() {
@@ -33,7 +37,17 @@ fn main() {
         cs_pin: args.cs_pin,
     };
 
-    match program_fpga(&opts) {
+    // Parse board selection
+    let board = match args.board.as_str() {
+        "icebreaker" => fpga_core::Board::Icebreaker,
+        "xilinx_spartan" | "spartan" => fpga_core::Board::XilinxSpartan,
+        other => {
+            eprintln!("Unknown board: {}. Supported: icebreaker, xilinx_spartan", other);
+            process::exit(3);
+        }
+    };
+
+    match program_fpga(board, &opts) {
         Ok(bytes) => {
             println!("Programmed {} bytes successfully", bytes);
             process::exit(0);
