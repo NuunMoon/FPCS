@@ -1,5 +1,5 @@
-use clap::Parser;
-use fpga_core::{program_fpga, BoardOps, ProgramOptions};
+use clap::{Parser, ValueEnum};
+use fpga_core::{program_fpga, ProgramOptions, Board};
 use std::process;
 
 /// Simple CLI for programming an Icebreaker-like devboard over SPI.
@@ -22,9 +22,15 @@ struct Args {
     #[arg(long, default_value_t = 5u64)]
     cs_pin: u64,
 
-    /// Board type to program: icebreaker or xilinx_spartan
-    #[arg(long, default_value = "icebreaker")]
-    board: String,
+    /// Board type to program
+    #[arg(long, value_enum, default_value_t = BoardChoice::Icebreaker)]
+    board: BoardChoice,
+}
+
+#[derive(ValueEnum, Clone, Debug)]
+enum BoardChoice {
+    Icebreaker,
+    Spartan,
 }
 
 fn main() {
@@ -37,17 +43,10 @@ fn main() {
         cs_pin: args.cs_pin,
     };
 
-    // Parse board selection
-    let board = match args.board.as_str() {
-        "icebreaker" => fpga_core::Board::Icebreaker,
-        "xilinx_spartan" | "spartan" => fpga_core::Board::XilinxSpartan,
-        other => {
-            eprintln!(
-                "Unknown board: {}. Supported: icebreaker, xilinx_spartan",
-                other
-            );
-            process::exit(3);
-        }
+    // Map clap enum to internal Board
+    let board = match args.board {
+        BoardChoice::Icebreaker => Board::Icebreaker,
+        BoardChoice::Spartan => Board::XilinxSpartan,
     };
 
     match program_fpga(board, &opts) {

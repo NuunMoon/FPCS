@@ -1,5 +1,6 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::thread;
 use std::time::Duration;
 use spidev::{Spidev, SpidevOptions, SpiModeFlags};
@@ -17,6 +18,18 @@ impl Gpio {
             value_path: format!("/sys/class/gpio/gpio{}/value", pin),
             direction_path: format!("/sys/class/gpio/gpio{}/direction", pin),
         };
+        // If the gpio folder doesn't exist, try to export it first.
+        if !Path::new(&gpio.direction_path).exists() {
+            // Try to export the gpio. If export fails (already exported, permission,
+            // etc.) we'll continue and attempt to open the direction file which will
+            // return a meaningful error.
+            if let Ok(mut export) = File::create("/sys/class/gpio/export") {
+                let _ = write!(export, "{}", pin);
+                // Give the kernel a short moment to create the gpioN entries.
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+
         let mut file = File::create(&gpio.direction_path)?;
         write!(file, "out")?;
         Ok(gpio)
@@ -28,6 +41,20 @@ impl Gpio {
         write!(file, "{}", value)?;
         Ok(())
     }
+}
+
+/// Helper that prepares GPIOs used by the programmer. This will attempt to
+/// export the pins via sysfs (if necessary) and set their direction to "out".
+///
+/// Currently this function uses the sysfs GPIO interface. In the future it
+/// could accept a backend parameter to switch to the character-device API.
+pub fn prepare_gpios(reset_pin: u64, cs_pin: u64) -> io::Result<()> {
+    // Attempt to create the Gpio objects which will export and set direction.
+    // We ignore the returned objects here since callers will create their own
+    // Gpio instances when programming (or we could return them in a follow-up).
+    let _ = Gpio::new(reset_pin)?;
+    let _ = Gpio::new(cs_pin)?;
+    Ok(())
 }
 
 /// Programming options and parameters.
