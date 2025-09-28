@@ -21,6 +21,7 @@ EXE_PATH="${1}"
 shift || true
 # If the caller passed extra args (cargo run -- <args>), forward them to the remote binary.
 # Otherwise fall back to the existing default args used for programming.
+REMOTE_ARGS=""
 if [ "$#" -gt 0 ]; then
 	REMOTE_ARGS="$*"
 fi

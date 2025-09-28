@@ -42,7 +42,10 @@ fn main() {
         "icebreaker" => fpga_core::Board::Icebreaker,
         "xilinx_spartan" | "spartan" => fpga_core::Board::XilinxSpartan,
         other => {
-            eprintln!("Unknown board: {}. Supported: icebreaker, xilinx_spartan", other);
+            eprintln!(
+                "Unknown board: {}. Supported: icebreaker, xilinx_spartan",
+                other
+            );
             process::exit(3);
         }
     };
