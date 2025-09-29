@@ -3,10 +3,12 @@ use std::io::{self, Read, Write};
 use std::thread;
 use std::time::Duration;
 use spidev::{Spidev, SpidevOptions, SpiModeFlags};
-use clap::{ValueEnum};
+use clap::ValueEnum;
+use gpio_cdev::{Chip, LineHandle, LineRequestFlags};
+// --- IO Abstractions ---
+
 pub struct Gpio {
-    value_path: String,
-    direction_path: String,
+    handle: LineHandle,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -18,32 +20,37 @@ pub enum Board {
 pub struct ProgramOptions<'a> {
     pub binary_path: &'a str,
     pub spi_device: &'a str,
-    pub reset_pin: u64,
-    pub cs_pin: u64,
+    pub reset_pin: u32,
+    pub reset_chip: &'a str,
+    pub cs_pin: u32,
+    pub cs_chip: &'a str,
     pub board: Board,
 }
 
+fn os_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
+    io::Error::new(io::ErrorKind::Other, e)
+}
+
 impl Gpio {
-    pub fn new(pin: u64) -> io::Result<Gpio> {
-        let gpio = Gpio {
-            value_path: format!("/sys/class/gpio/gpio{}/value", pin),
-            direction_path: format!("/sys/class/gpio/gpio{}/direction", pin),
-        };
-        let mut file = File::create(&gpio.direction_path)?;
-        write!(file, "out")?;
-        Ok(gpio)
+    /// Request a GPIO line as output via the chardev interface.
+    pub fn new(line: u32, chip: &str, direction: LineRequestFlags) -> io::Result<Gpio> {
+        // Open default chip; in future make this configurable if needed.
+        let mut chip = Chip::new(chip).map_err(os_err)?;
+        let line = chip.get_line(line).map_err(os_err)?;
+        let handle = line
+            .request(direction, 0, "fpga-core")
+            .map_err(os_err)?;
+        Ok(Gpio { handle })
     }
 
+    /// Set value of the GPIO pin, only works if line is output
     pub fn set_value(&self, value: u8) -> io::Result<()> {
-        let mut file = File::create(&self.value_path)?;
-        write!(file, "{}", value)?;
-        Ok(())
+        self.handle.set_value(value).map_err(os_err)
     }
 
-    pub fn set_direction(&self, direction: &str) -> io::Result<()> {
-        let mut file = File::create(&self.direction_path)?;
-        write!(file, "{}", direction)?;
-        Ok(())
+    /// Read value of the GPIO pin, only works if line is input
+    pub fn get_value(&self) -> io::Result<()> {
+        self.handle.get_value().map_err(os_err).map(|_| ())
     }
 }
 
@@ -66,25 +73,16 @@ pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
 
 /// Programming sequence for the Lattice iCE40 (Icebreaker) board.
 fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
-    // Initialize GPIO pins (also sets direction to output)
-    let reset_pin = Gpio::new(opts.reset_pin)?;
-    let cs_pin = Gpio::new(opts.cs_pin)?;
+    // Initialize GPIO pins using chardev backend
+    let reset_pin = Gpio::new(opts.reset_pin, opts.reset_chip, LineRequestFlags::OUTPUT)?;
+    let cs_pin = Gpio::new(opts.cs_pin, opts.cs_chip, LineRequestFlags::OUTPUT)?;
 
     // Open the binary file
     let mut file = File::open(opts.binary_path)?;
 
-    // Open SPI device
-    let mut spi = Spidev::open(opts.spi_device)?;
+    // Open and configure SPI device
+    let mut spi = open_spi(opts.spi_device)?;
 
-    // Configure SPI (same as original)
-    let options = SpidevOptions::new()
-        .bits_per_word(8)
-        .max_speed_hz(1_000_000)
-        .mode(SpiModeFlags::SPI_MODE_0)
-        .build();
-    spi.configure(&options)?;
-
-    // Reset sequence per original specifications
     // Set RST and CS both to 0
     reset_pin.set_value(0)?;  // Assert reset (low)
     cs_pin.set_value(0)?;     // Assert CS (low)
@@ -120,13 +118,42 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     Ok(total_bytes)
 }
 
-/// Programming for a Xilinx Spartan board. For now this is a placeholder that
-/// performs a simple sleep to emulate a programming delay. Replace with the
-/// real sequence when available.
 fn program_xilinx_spartan(_opts: &ProgramOptions) -> io::Result<usize> {
     // TODO: implement real programming sequence for Spartan. Keep this simple
     // placeholder so callers can select the board type and later extend
     // communication paths.
     thread::sleep(Duration::from_millis(50));
     Ok(0)
+}
+
+fn open_spi(spi_device: &str) -> io::Result<Spidev> {
+    let mut spi = Spidev::open(spi_device)?;
+    let options = SpidevOptions::new()
+        .bits_per_word(8)
+        .max_speed_hz(1_000_000)
+        .mode(SpiModeFlags::SPI_MODE_0)
+        .build();
+    spi.configure(&options)?;
+    Ok(spi)
+}
+
+/// Send raw bytes over SPI, toggling CS via chardev GPIO
+pub fn spi_send(spi_device: &str, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
+    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
+    let mut spi = open_spi(spi_device)?;
+    cs.set_value(0)?;
+    spi.write(data)?;
+    cs.set_value(1)?;
+    Ok(data.len())
+}
+
+/// Receive bytes over SPI, toggling CS via chardev GPIO
+pub fn spi_receive(spi_device: &str, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
+    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::INPUT)?;
+    let mut spi = open_spi(spi_device)?;
+    let mut buf = vec![0u8; len];
+    cs.set_value(0)?;
+    spi.read(&mut buf)?;
+    cs.set_value(1)?;
+    Ok(buf)
 }

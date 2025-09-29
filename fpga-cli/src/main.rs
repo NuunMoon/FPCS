@@ -17,12 +17,22 @@ enum Commands {
     Program {
         #[arg(short, long, default_value = "/home/debian/dual_blink.bin")]
         binary: String,
+
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
-        #[arg(long, default_value_t = 51u64)]
-        reset_pin: u64,
-        #[arg(long, default_value_t = 5u64)]
-        cs_pin: u64,
+
+        #[arg(long, default_value_t = 19u32)]
+        reset_pin: u32,
+
+        #[arg(short, long, default_value = "/dev/gpiochip1")]
+        reset_chip: String,
+
+        #[arg(long, default_value_t = 5u32)]
+        cs_pin: u32,
+
+        #[arg(short, long, default_value = "/dev/gpiochip0")]
+        cs_chip: String,
+
         #[arg(long, value_enum, default_value_t = Board::Icebreaker)]
         board: Board,
     },
@@ -48,12 +58,14 @@ enum Commands {
 fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Program { binary, spi, reset_pin, cs_pin, board } => {
+        Commands::Program { binary, spi, reset_pin, reset_chip, cs_pin, cs_chip, board } => {
             let opts = ProgramOptions {
                 binary_path: &binary,
                 spi_device: &spi,
                 reset_pin,
+                reset_chip: &reset_chip,
                 cs_pin,
+                cs_chip: &cs_chip,
                 board,
             };
             match program_fpga(&opts) {
