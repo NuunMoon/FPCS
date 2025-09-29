@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use fpga_core::{program_fpga, ProgramOptions, Board};
 use std::process;
 
@@ -23,8 +23,8 @@ enum Commands {
         reset_pin: u64,
         #[arg(long, default_value_t = 5u64)]
         cs_pin: u64,
-        #[arg(long, value_enum, default_value_t = BoardChoice::Icebreaker)]
-        board: BoardChoice,
+        #[arg(long, value_enum, default_value_t = Board::Icebreaker)]
+        board: Board,
     },
     /// Send data over SPI
     Send {
@@ -45,13 +45,6 @@ enum Commands {
 }
 
 
-#[derive(ValueEnum, Clone, Debug)]
-enum BoardChoice {
-    Icebreaker,
-    Spartan,
-}
-
-
 fn main() {
     let cli = Cli::parse();
     match cli.command {
@@ -61,12 +54,9 @@ fn main() {
                 spi_device: &spi,
                 reset_pin,
                 cs_pin,
+                board,
             };
-            let board = match board {
-                BoardChoice::Icebreaker => Board::Icebreaker,
-                BoardChoice::Spartan => Board::XilinxSpartan,
-            };
-            match program_fpga(board, &opts) {
+            match program_fpga(&opts) {
                 Ok(bytes) => {
                     println!("Programmed {} bytes successfully", bytes);
                     process::exit(0);

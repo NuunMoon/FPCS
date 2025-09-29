@@ -1,98 +1,68 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::thread;
 use std::time::Duration;
 use spidev::{Spidev, SpidevOptions, SpiModeFlags};
-
-/// Simple GPIO control used by the programming routine.
+use clap::{ValueEnum};
 pub struct Gpio {
     value_path: String,
     direction_path: String,
 }
 
-impl Gpio {
-    /// Create a new GPIO by its pin number and set direction to out.
-    pub fn new(pin: u64) -> io::Result<Gpio> {
-        let gpio = Gpio {
-            value_path: format!("/sys/class/gpio/gpio{}/value", pin),
-            direction_path: format!("/sys/class/gpio/gpio{}/direction", pin),
-        };
-        // If the gpio folder doesn't exist, try to export it first.
-        if !Path::new(&gpio.direction_path).exists() {
-            // Try to export the gpio. If export fails (already exported, permission,
-            // etc.) we'll continue and attempt to open the direction file which will
-            // return a meaningful error.
-            if let Ok(mut export) = File::create("/sys/class/gpio/export") {
-                let _ = write!(export, "{}", pin);
-                // Give the kernel a short moment to create the gpioN entries.
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-
-        let mut file = File::create(&gpio.direction_path)?;
-        write!(file, "out")?;
-        Ok(gpio)
-    }
-
-    /// Set the gpio value (0 or 1).
-    pub fn set_value(&self, value: u8) -> io::Result<()> {
-        let mut file = File::create(&self.value_path)?;
-        write!(file, "{}", value)?;
-        Ok(())
-    }
-}
-
-/// Helper that prepares GPIOs used by the programmer. This will attempt to
-/// export the pins via sysfs (if necessary) and set their direction to "out".
-///
-/// Currently this function uses the sysfs GPIO interface. In the future it
-/// could accept a backend parameter to switch to the character-device API.
-pub fn prepare_gpios(reset_pin: u64, cs_pin: u64) -> io::Result<()> {
-    // Attempt to create the Gpio objects which will export and set direction.
-    // We ignore the returned objects here since callers will create their own
-    // Gpio instances when programming (or we could return them in a follow-up).
-    let _ = Gpio::new(reset_pin)?;
-    let _ = Gpio::new(cs_pin)?;
-    Ok(())
-}
-
-/// Programming options and parameters.
-pub struct ProgramOptions<'a> {
-    pub binary_path: &'a str,
-    pub spi_device: &'a str,
-    pub reset_pin: u64,
-    pub cs_pin: u64,
-}
-
-/// Supported board types. Add new boards here as needed.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Board {
     Icebreaker,
     XilinxSpartan,
 }
 
-/// Board-specific operations. Implementations perform programming sequences,
-/// and later can contain SPI communication or interrupt handling logic.
-pub trait BoardOps {
+pub struct ProgramOptions<'a> {
+    pub binary_path: &'a str,
+    pub spi_device: &'a str,
+    pub reset_pin: u64,
+    pub cs_pin: u64,
+    pub board: Board,
+}
+
+impl Gpio {
+    pub fn new(pin: u64) -> io::Result<Gpio> {
+        let gpio = Gpio {
+            value_path: format!("/sys/class/gpio/gpio{}/value", pin),
+            direction_path: format!("/sys/class/gpio/gpio{}/direction", pin),
+        };
+        let mut file = File::create(&gpio.direction_path)?;
+        write!(file, "out")?;
+        Ok(gpio)
+    }
+
+    pub fn set_value(&self, value: u8) -> io::Result<()> {
+        let mut file = File::create(&self.value_path)?;
+        write!(file, "{}", value)?;
+        Ok(())
+    }
+
+    pub fn set_direction(&self, direction: &str) -> io::Result<()> {
+        let mut file = File::create(&self.direction_path)?;
+        write!(file, "{}", direction)?;
+        Ok(())
+    }
+}
+
+trait BoardOps {
     fn program(&self, opts: &ProgramOptions) -> io::Result<usize>;
 }
 
 impl BoardOps for Board {
     fn program(&self, opts: &ProgramOptions) -> io::Result<usize> {
-        match self {
+        match opts.board {
             Board::Icebreaker => program_icebreaker(opts),
             Board::XilinxSpartan => program_xilinx_spartan(opts),
         }
     }
 }
 
-/// Program the given `board` using the provided options.
-pub fn program_fpga(board: Board, opts: &ProgramOptions) -> io::Result<usize> {
-    board.program(opts)
+pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
+    opts.board.program(opts)
 }
-
-// --- board implementations ---
 
 /// Programming sequence for the Lattice iCE40 (Icebreaker) board.
 fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
