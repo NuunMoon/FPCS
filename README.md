@@ -1,9 +1,9 @@
-# Beagle SPI FPGA Programmer
+# FPCSS — FPGA Programmer & Communication over SPI
 
 This workspace contains two crates:
 
 - `fpga-core` — a low-level library that implements timing-sensitive programming and SPI/GPIO helpers.
-- `fpga-cli` — a small CLI that uses `fpga-core` to program a device from the command line.
+- `fpga-cli` — a small CLI that uses `fpga-core` to program and communicate with a device from the command line.
 
 Overview
 --------
@@ -17,15 +17,12 @@ Usage
 -----
 Build the workspace:
 
-```bash
-FPCSS — FPGA Programmer & Communication over SPI
-
 This workspace provides a small Rust-based toolchain to program and communicate with FPGAs (example: Lattice iCE40 / IceBreaker) over SPI from a Beagle or other Linux host.
 
 What is included
 - `fpga-core/` — low-level, timing-sensitive programming routines and simple GPIO helpers.
 - `fpga-cli/`  — a tiny command-line tool that uses `fpga-core` to program a binary image over SPI.
-- `ice40_example/` — example bitstream files and helper scripts for generating and flashing an iCE40 image.
+- `ice40_example/` — example bitstream files and helper scripts for generating and flashing an iCE40 image. Currently this contains a very simpel verilog module which blinks the onboard led.
 
 Quick overview
 --------------
@@ -53,46 +50,21 @@ cargo build --workspace
 
 Run locally (example)
 ---------------------
-The CLI accepts arguments for the binary to program, the SPI device, reset pin and CS pin. Example that matches the original defaults:
+The CLI accepts arguments for the binary to program, the SPI device, reset pin and CS pin.
 
 ```bash
-./target/debug/fpga-cli \
+cargo beagle-cli -- \
+  program \
   --binary /home/debian/blink_green.bin \
   --spi /dev/spidev0.0 \
-  --reset-pin 51 \
+  --reset-pin 19 \
+  --reset-chip 1
   --cs-pin 5
+  --cs-chip 0
 ```
 
 See `ice40_example/` for instructions on generating the binary (`.bin`) to be programmed.
 
-Handy commands
---------------
-
-Build & run on the Beagle (debug):
-
-```bash
-cargo beagle-cli
-```
-
-Build & run in release mode (faster on the target):
-
-```bash
-cargo beagle-cli --release
-```
-
-Pass extra arguments to the remote binary by using `--` after the cargo command. For example, to program a different binary path and pins:
-
-```bash
-cargo beagle-cli -- --binary /home/debian/myprog.bin --reset-pin 50 --cs-pin 6
-```
-
-If you prefer to build locally then copy/run manually:
-
-```bash
-cargo build -p fpga-cli --target armv7-unknown-linux-musleabihf --release
-rsync target/armv7-unknown-linux-musleabihf/release/fpga-cli dev:/tmp/runner/
-ssh dev '/tmp/runner/fpga-cli --binary /home/debian/blink_green.bin --spi /dev/spidev0.0 --reset-pin 51 --cs-pin 5'
-```
 
 Notes and safety
 ----------------
@@ -109,7 +81,8 @@ Files of interest
 Next steps
 ----------
 - Add SPI communication to read/write data, and additionally to continuously read bytes.
-
-License
--------
-See the repository root or individual crates for license details.
+- See if 20MHz read/write is possible
+- Create small application to the FPGA which can read and write over SPI (preserves a state)
+- Benchmark the program, see timings and see what happens if the CPU is loaded with stressng
+  - Create support for optional trigger lines. FPGA pulls this line up signaling that a process is completed -> beagle asks for data over spi -> fpga answers with corect data
+  - Benchmark the delay between interrupt arriving and data arriving
