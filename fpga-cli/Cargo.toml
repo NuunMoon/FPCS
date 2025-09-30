@@ -4,5 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-fpga-core = { path = "../fpga-core" }
 clap = { version = "4.1", features = ["derive"] }
+spidev = "0.7.0"
+gpio-cdev = "0.6.0"

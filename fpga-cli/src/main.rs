@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
-use fpga_core::{program_fpga, ProgramOptions, Board};
 use std::process;
+use fpga_cli::{program_fpga, ProgramOptions, Board};
 
 
 /// CLI for programming and SPI communication with FPGA devboards.

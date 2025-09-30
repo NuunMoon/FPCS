@@ -1,9 +1,0 @@
-[package]
-name = "fpga-core"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-spidev = "0.7.0"
-clap = { version = "4.1", features = ["derive"] }
-gpio-cdev = "0.6.0"

@@ -121,14 +121,6 @@ name = "fpga-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "fpga-core",
-]
-
-[[package]]
-name = "fpga-core"
-version = "0.1.0"
-dependencies = [
- "clap",
  "gpio-cdev",
  "spidev",
 ]

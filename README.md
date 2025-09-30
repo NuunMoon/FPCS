@@ -81,7 +81,8 @@ Files of interest
 Next steps
 ----------
 - Add SPI communication to read/write data, and additionally to continuously read bytes.
-- See if 20MHz read/write is possible
+- ✔️ See if 20MHz read/write is possible ✔️
+  - seems like even more is possible, the limit might be the beaglebone itself, as even when I put 1GHz into the speed, it programmed succesfully.
 - Create small application to the FPGA which can read and write over SPI (preserves a state)
 - Benchmark the program, see timings and see what happens if the CPU is loaded with stressng
   - Create support for optional trigger lines. FPGA pulls this line up signaling that a process is completed -> beagle asks for data over spi -> fpga answers with corect data
