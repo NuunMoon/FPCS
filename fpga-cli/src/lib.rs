@@ -20,6 +20,7 @@ pub enum Board {
 pub struct ProgramOptions<'a> {
     pub binary_path: &'a str,
     pub spi_device: &'a str,
+    pub spi_speed_hz: u32,
     pub reset_pin: u32,
     pub reset_chip: &'a str,
     pub cs_pin: u32,
@@ -81,7 +82,7 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     let mut file = File::open(opts.binary_path)?;
 
     // Open and configure SPI device
-    let mut spi = open_spi(opts.spi_device)?;
+    let mut spi = open_spi(opts.spi_device, opts.spi_speed_hz)?;
 
     // Set RST and CS both to 0
     reset_pin.set_value(0)?;  // Assert reset (low)
@@ -126,11 +127,11 @@ fn program_xilinx_spartan(_opts: &ProgramOptions) -> io::Result<usize> {
     Ok(0)
 }
 
-fn open_spi(spi_device: &str) -> io::Result<Spidev> {
+fn open_spi(spi_device: &str, speed_hz: u32) -> io::Result<Spidev> {
     let mut spi = Spidev::open(spi_device)?;
     let options = SpidevOptions::new()
         .bits_per_word(8)
-        .max_speed_hz(25_000_000)
+        .max_speed_hz(speed_hz)
         .mode(SpiModeFlags::SPI_MODE_0)
         .build();
     spi.configure(&options)?;
@@ -138,9 +139,9 @@ fn open_spi(spi_device: &str) -> io::Result<Spidev> {
 }
 
 /// Send raw bytes over SPI, toggling CS via chardev GPIO
-pub fn spi_send(spi_device: &str, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
+pub fn spi_send(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
-    let mut spi = open_spi(spi_device)?;
+    let mut spi = open_spi(spi_device, speed_hz)?;
     cs.set_value(0)?;
     spi.write(data)?;
     cs.set_value(1)?;
@@ -148,9 +149,9 @@ pub fn spi_send(spi_device: &str, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io
 }
 
 /// Receive bytes over SPI, toggling CS via chardev GPIO
-pub fn spi_receive(spi_device: &str, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
+pub fn spi_receive(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
-    let mut spi = open_spi(spi_device)?;
+    let mut spi = open_spi(spi_device, speed_hz)?;
     let mut buf = vec![0u8; len];
     cs.set_value(0)?;
     spi.read(&mut buf)?;

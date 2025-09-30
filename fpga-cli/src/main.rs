@@ -39,6 +39,10 @@ enum Commands {
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
 
+        /// SPI clock speed in Hz
+        #[arg(long, default_value_t = 10_000_000u32)]
+        speed_hz: u32,
+
         #[arg(long, default_value_t = 19u32)]
         reset_pin: u32,
 
@@ -58,6 +62,9 @@ enum Commands {
     Send {
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
+        /// SPI clock speed in Hz
+        #[arg(long, default_value_t = 100_000u32)]
+        speed_hz: u32,
         #[arg(long, default_value_t = 5u32)]
         cs_pin: u32,
         #[arg(short, long, default_value = "/dev/gpiochip0")]
@@ -70,6 +77,9 @@ enum Commands {
     Receive {
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
+        /// SPI clock speed in Hz
+        #[arg(long, default_value_t = 100_000u32)]
+        speed_hz: u32,
         #[arg(long, default_value_t = 5u32)]
         cs_pin: u32,
         #[arg(short, long, default_value = "/dev/gpiochip0")]
@@ -84,10 +94,11 @@ enum Commands {
 fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Program { binary, spi, reset_pin, reset_chip, cs_pin, cs_chip, board } => {
+        Commands::Program { binary, spi, speed_hz, reset_pin, reset_chip, cs_pin, cs_chip, board } => {
             let opts = ProgramOptions {
                 binary_path: &binary,
                 spi_device: &spi,
+                spi_speed_hz: speed_hz,
                 reset_pin,
                 reset_chip: &reset_chip,
                 cs_pin,
@@ -105,18 +116,18 @@ fn main() {
                 }
             }
         }
-        Commands::Send { spi, cs_pin, cs_chip, data } => {
+        Commands::Send { spi, speed_hz, cs_pin, cs_chip, data } => {
             let bytes = match parse_hex_bytes(&data) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
-            match spi_send(&spi, cs_pin, &cs_chip, &bytes) {
+            match spi_send(&spi, speed_hz, cs_pin, &cs_chip, &bytes) {
                 Ok(n) => { println!("Sent {} bytes", n); process::exit(0); }
                 Err(e) => { eprintln!("SPI send failed: {}", e); process::exit(2); }
             }
         }
-        Commands::Receive { spi, cs_pin, cs_chip, len } => {
-            match spi_receive(&spi, cs_pin, &cs_chip, len) {
+        Commands::Receive { spi, speed_hz, cs_pin, cs_chip, len } => {
+            match spi_receive(&spi, speed_hz, cs_pin, &cs_chip, len) {
                 Ok(buf) => { println!("{}", bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI receive failed: {}", e); process::exit(2); }
             }
