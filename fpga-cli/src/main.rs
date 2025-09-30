@@ -1,6 +1,24 @@
 use clap::{Parser, Subcommand};
 use std::process;
 use fpga_cli::{program_fpga, ProgramOptions, Board};
+use fpga_cli::{spi_send, spi_receive};
+
+
+fn parse_hex_bytes(s: &str) -> Result<Vec<u8>, String> {
+    let s = s.trim();
+    let s = if let Some(stripped) = s.strip_prefix("0x") { stripped } else { s };
+    if s.len() % 2 != 0 { return Err("hex string must have even length".into()); }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i+2], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
+fn bytes_to_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len()*2);
+    for b in bytes { out.push_str(&format!("{:02x}", b)); }
+    out
+}
 
 
 /// CLI for programming and SPI communication with FPGA devboards.
@@ -40,6 +58,10 @@ enum Commands {
     Send {
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
+        #[arg(long, default_value_t = 5u32)]
+        cs_pin: u32,
+        #[arg(short, long, default_value = "/dev/gpiochip0")]
+        cs_chip: String,
         /// Data to send (hex string, e.g. "deadbeef")
         #[arg(short, long)]
         data: String,
@@ -48,6 +70,10 @@ enum Commands {
     Receive {
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
+        #[arg(long, default_value_t = 5u32)]
+        cs_pin: u32,
+        #[arg(short, long, default_value = "/dev/gpiochip0")]
+        cs_chip: String,
         /// Number of bytes to read
         #[arg(short, long)]
         len: usize,
@@ -79,13 +105,21 @@ fn main() {
                 }
             }
         }
-        Commands::Send { spi: _spi, data: _data } => {
-            println!("Send command not yet implemented in CLI. Will use fpga-core in future.");
-            process::exit(1);
+        Commands::Send { spi, cs_pin, cs_chip, data } => {
+            let bytes = match parse_hex_bytes(&data) {
+                Ok(b) => b,
+                Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
+            };
+            match spi_send(&spi, cs_pin, &cs_chip, &bytes) {
+                Ok(n) => { println!("Sent {} bytes", n); process::exit(0); }
+                Err(e) => { eprintln!("SPI send failed: {}", e); process::exit(2); }
+            }
         }
-        Commands::Receive { spi: _spi, len: _len } => {
-            println!("Receive command not yet implemented in CLI. Will use fpga-core in future.");
-            process::exit(1);
+        Commands::Receive { spi, cs_pin, cs_chip, len } => {
+            match spi_receive(&spi, cs_pin, &cs_chip, len) {
+                Ok(buf) => { println!("{}", bytes_to_hex(&buf)); process::exit(0); }
+                Err(e) => { eprintln!("SPI receive failed: {}", e); process::exit(2); }
+            }
         }
     }
 }

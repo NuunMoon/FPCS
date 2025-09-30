@@ -149,7 +149,7 @@ pub fn spi_send(spi_device: &str, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io
 
 /// Receive bytes over SPI, toggling CS via chardev GPIO
 pub fn spi_receive(spi_device: &str, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
-    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::INPUT)?;
+    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
     let mut spi = open_spi(spi_device)?;
     let mut buf = vec![0u8; len];
     cs.set_value(0)?;
