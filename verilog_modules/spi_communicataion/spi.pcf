@@ -1,0 +1,11 @@
+# Pin constraints for SPI interface on iCE40 UP5K sg48
+# Provided mapping:
+# CS   = 16
+# SCK  = 15
+# MOSI = 14
+# MISO = 17
+
+set_io cs   16
+set_io sck  15
+set_io mosi 14
+set_io miso 17
