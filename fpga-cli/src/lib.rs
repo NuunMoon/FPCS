@@ -100,16 +100,10 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Toggle CS to 0
     cs_pin.set_value(1)?;     // Assert CS (low)
     // Write the binary data to SPI
-    let mut buffer = [0; 4096]; // 4KB chunks
-    let mut total_bytes = 0;
-    loop {
-        let bytes_read = file.read(&mut buffer)?;
-        if bytes_read == 0 {
-            break;
-        }
-        spi.write(&buffer[0..bytes_read])?;
-        total_bytes += bytes_read;
-    }
+    // Read the entire file into a buffer first
+    let mut data = Vec::new();
+    let total_bytes = file.read_to_end(&mut data)?;
+    spi.write(&data)?;
 
     // Write small number of dummy bytes (kept as 20 here to match the original changed value)
     let dummy_bytes = vec![0u8; 100];
@@ -150,11 +144,10 @@ fn open_spi(spi_device: &str, speed_hz: u32) -> io::Result<Spidev> {
 pub fn spi_send(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
     let mut spi = open_spi(spi_device, speed_hz)?;
-    cs.set_value(1)?;
     cs.set_value(0)?;
-    //thread::sleep(Duration::from_micros(1000));
+    thread::sleep(Duration::from_millis(1000));
     spi.write(data)?;
-    //thread::sleep(Duration::from_micros(1000));
+    thread::sleep(Duration::from_millis(1000));
     cs.set_value(1)?;
     Ok(data.len())
 }
