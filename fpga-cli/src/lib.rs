@@ -97,6 +97,8 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Wait at least 2000 microseconds (2 milliseconds)
     thread::sleep(Duration::from_micros(2000));
 
+    // Toggle CS to 0
+    cs_pin.set_value(1)?;     // Assert CS (low)
     // Write the binary data to SPI
     let mut buffer = [0; 4096]; // 4KB chunks
     let mut total_bytes = 0;
@@ -110,11 +112,17 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     }
 
     // Write small number of dummy bytes (kept as 20 here to match the original changed value)
-    let dummy_bytes = vec![0u8; 20];
+    let dummy_bytes = vec![0u8; 100];
+    spi.write(&dummy_bytes)?;
+
+    // Wait until CDONE is high
+    thread::sleep(Duration::from_secs(1));
+
+    let dummy_bytes = vec![0u8; 100];
     spi.write(&dummy_bytes)?;
 
     // Release CS
-    cs_pin.set_value(1)?;
+    //cs_pin.set_value(1)?;
 
     Ok(total_bytes)
 }
@@ -142,8 +150,11 @@ fn open_spi(spi_device: &str, speed_hz: u32) -> io::Result<Spidev> {
 pub fn spi_send(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
     let mut spi = open_spi(spi_device, speed_hz)?;
+    cs.set_value(1)?;
     cs.set_value(0)?;
+    //thread::sleep(Duration::from_micros(1000));
     spi.write(data)?;
+    //thread::sleep(Duration::from_micros(1000));
     cs.set_value(1)?;
     Ok(data.len())
 }
