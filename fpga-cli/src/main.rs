@@ -152,7 +152,7 @@ fn main() {
         }
         Commands::Receive { spi, speed_hz, msb_first, cs_pin, cs_chip, len } => {
             match spi_receive(&spi, speed_hz, msb_first, cs_pin, &cs_chip, len) {
-                Ok(buf) => { println!("{}", bytes_to_hex(&buf)); process::exit(0); }
+                Ok(buf) => { println!("Received: {}", bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI receive failed: {}", e); process::exit(2); }
             }
         }
@@ -162,7 +162,7 @@ fn main() {
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
             match spi_read_write(&spi, speed_hz, msb_first, cs_pin, &cs_chip, &bytes) {
-                Ok(buf) => { println!("{}", bytes_to_hex(&buf)); process::exit(0); }
+                Ok(buf) => { println!("Received: {}", bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI read/write failed: {}", e); process::exit(2); }
             }
         }
