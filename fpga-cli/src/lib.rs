@@ -5,6 +5,17 @@ use std::time::Duration;
 use spidev::{Spidev, SpidevOptions, SpiModeFlags, SpidevTransfer};
 use clap::ValueEnum;
 use gpio_cdev::{Chip, LineHandle, LineRequestFlags};
+
+
+/// Apply bit ordering to data: if msb_first is false, reverse bits in each byte
+fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
+    if msb_first {
+        data.to_vec()
+    } else {
+        data.iter().map(|&b| b.reverse_bits()).collect()
+    }
+}
+
 // --- IO Abstractions ---
 
 pub struct Gpio {
@@ -142,38 +153,50 @@ fn open_spi(spi_device: &str, speed_hz: u32) -> io::Result<Spidev> {
 }
 
 /// Send raw bytes over SPI, toggling CS via chardev GPIO
-pub fn spi_send(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
+pub fn spi_send(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
     let mut spi = open_spi(spi_device, speed_hz)?;
+    let send_data = apply_bit_order(data, msb_first);
     cs.set_value(0)?;
     thread::sleep(Duration::from_millis(1000));
-    spi.write(data)?;
+    spi.write(&send_data)?;
     thread::sleep(Duration::from_millis(1000));
     cs.set_value(1)?;
     Ok(data.len())
 }
 
 /// Receive bytes over SPI, toggling CS via chardev GPIO
-pub fn spi_receive(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
+pub fn spi_receive(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
     let mut spi = open_spi(spi_device, speed_hz)?;
     let mut buf = vec![0u8; len];
     cs.set_value(0)?;
     spi.read(&mut buf)?;
     cs.set_value(1)?;
-    Ok(buf)
+    // Apply bit order transformation to received data
+    let result = apply_bit_order(&buf, msb_first);
+    Ok(result)
 }
 
 /// Full-duplex SPI transfer: send and receive data simultaneously
-pub fn spi_read_write(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, len: &[u8]) -> io::Result<Vec<u8>> {
+pub fn spi_read_write(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, cs_chip: &str, tx_data: &[u8]) -> io::Result<Vec<u8>> {
     let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
     let spi = open_spi(spi_device, speed_hz)?;
+
+    // Apply bit order transformation to transmit data
+    let send_data = apply_bit_order(tx_data, msb_first);
+
     // Create buffer for received data
-    let mut buf = vec![0u8; len.len()];
+    let mut rx_buf = vec![0u8; tx_data.len()];
+
     // Create transfer struct for full-duplex operation
-    let mut transfer = SpidevTransfer::read_write(len, &mut buf);
+    let mut transfer = SpidevTransfer::read_write(&send_data, &mut rx_buf);
+
     cs.set_value(0)?;
     spi.transfer(&mut transfer)?;
     cs.set_value(1)?;
-    Ok(buf)
+
+    // Apply bit order transformation to received data
+    let result = apply_bit_order(&rx_buf, msb_first);
+    Ok(result)
 }
