@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::process;
 use fpga_cli::{program_fpga, ProgramOptions, Board};
-use fpga_cli::{spi_send, spi_receive};
+use fpga_cli::{spi_send, spi_receive, spi_read_write};
 
 
 fn parse_hex_bytes(s: &str) -> Result<Vec<u8>, String> {
@@ -88,6 +88,21 @@ enum Commands {
         #[arg(short, long)]
         len: usize,
     },
+    /// Full-duplex SPI transfer: send data and receive response simultaneously
+    ReadWrite {
+        #[arg(short, long, default_value = "/dev/spidev0.0")]
+        spi: String,
+        /// SPI clock speed in Hz
+        #[arg(long, default_value_t = 100_000u32)]
+        speed_hz: u32,
+        #[arg(long, default_value_t = 5u32)]
+        cs_pin: u32,
+        #[arg(short, long, default_value = "/dev/gpiochip0")]
+        cs_chip: String,
+        /// Data to send (hex string, e.g. "deadbeef")
+        #[arg(short, long)]
+        data: String,
+    },
 }
 
 
@@ -130,6 +145,16 @@ fn main() {
             match spi_receive(&spi, speed_hz, cs_pin, &cs_chip, len) {
                 Ok(buf) => { println!("{}", bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI receive failed: {}", e); process::exit(2); }
+            }
+        }
+        Commands::ReadWrite { spi, speed_hz, cs_pin, cs_chip, data } => {
+            let bytes = match parse_hex_bytes(&data) {
+                Ok(b) => b,
+                Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
+            };
+            match spi_read_write(&spi, speed_hz, cs_pin, &cs_chip, &bytes) {
+                Ok(buf) => { println!("{}", bytes_to_hex(&buf)); process::exit(0); }
+                Err(e) => { eprintln!("SPI read/write failed: {}", e); process::exit(2); }
             }
         }
     }

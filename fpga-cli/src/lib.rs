@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::thread;
 use std::time::Duration;
-use spidev::{Spidev, SpidevOptions, SpiModeFlags};
+use spidev::{Spidev, SpidevOptions, SpiModeFlags, SpidevTransfer};
 use clap::ValueEnum;
 use gpio_cdev::{Chip, LineHandle, LineRequestFlags};
 // --- IO Abstractions ---
@@ -85,8 +85,9 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     let mut spi = open_spi(opts.spi_device, opts.spi_speed_hz)?;
 
     // Set RST and CS both to 0
-    reset_pin.set_value(0)?;  // Assert reset (low)
     cs_pin.set_value(0)?;     // Assert CS (low)
+    reset_pin.set_value(0)?;  // Assert reset (low)
+
 
     // Wait at least 1000 microseconds (1 millisecond)
     thread::sleep(Duration::from_micros(1000));
@@ -112,8 +113,8 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Wait until CDONE is high
     thread::sleep(Duration::from_secs(1));
 
-    let dummy_bytes = vec![0u8; 100];
-    spi.write(&dummy_bytes)?;
+    //let dummy_bytes = vec![0u8; 100];
+    //spi.write(&dummy_bytes)?;
 
     // Release CS
     //cs_pin.set_value(1)?;
@@ -159,6 +160,20 @@ pub fn spi_receive(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, 
     let mut buf = vec![0u8; len];
     cs.set_value(0)?;
     spi.read(&mut buf)?;
+    cs.set_value(1)?;
+    Ok(buf)
+}
+
+/// Full-duplex SPI transfer: send and receive data simultaneously
+pub fn spi_read_write(spi_device: &str, speed_hz: u32, cs_pin: u32, cs_chip: &str, len: &[u8]) -> io::Result<Vec<u8>> {
+    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
+    let spi = open_spi(spi_device, speed_hz)?;
+    // Create buffer for received data
+    let mut buf = vec![0u8; len.len()];
+    // Create transfer struct for full-duplex operation
+    let mut transfer = SpidevTransfer::read_write(len, &mut buf);
+    cs.set_value(0)?;
+    spi.transfer(&mut transfer)?;
     cs.set_value(1)?;
     Ok(buf)
 }
