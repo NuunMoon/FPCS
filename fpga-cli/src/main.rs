@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand, ArgAction};
 use std::process;
 use fpga_cli::{program_fpga, ProgramOptions, Board};
-use fpga_cli::{spi_send, spi_receive, spi_read_write};
+use fpga_cli::{spi_send, spi_receive, spi_read_write, wait_interrupt_and_readwrite};
 
 
 fn parse_hex_bytes(s: &str) -> Result<Vec<u8>, String> {
@@ -112,6 +112,29 @@ enum Commands {
         #[arg(short, long)]
         data: String,
     },
+    /// Wait for interrupt on pin, then perform SPI read/write
+    WaitInterrupt {
+        #[arg(short, long, default_value = "/dev/spidev0.0")]
+        spi: String,
+        /// SPI clock speed in Hz
+        #[arg(long, default_value_t = 100_000u32)]
+        speed_hz: u32,
+        /// MSB first (default) or LSB first with --no-msb-first for both TX and RX
+        #[arg(long, default_value_t = true, action = ArgAction::Set)]
+        msb_first: bool,
+        #[arg(long, default_value_t = 5u32)]
+        cs_pin: u32,
+        #[arg(short, long, default_value = "/dev/gpiochip0")]
+        cs_chip: String,
+        /// Interrupt pin number (default: 15 for chip 1)
+        #[arg(long, default_value_t = 15u32)]
+        intr_pin: u32,
+        #[arg(long, default_value = "/dev/gpiochip0")]
+        intr_chip: String,
+        /// Data to send (hex string, e.g. "deadbeef")
+        #[arg(short, long)]
+        data: String,
+    },
 }
 
 
@@ -164,6 +187,16 @@ fn main() {
             match spi_read_write(&spi, speed_hz, msb_first, cs_pin, &cs_chip, &bytes) {
                 Ok(buf) => { println!("Received {} bytes: {}", buf.len(), bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI read/write failed: {}", e); process::exit(2); }
+            }
+        }
+        Commands::WaitInterrupt { spi, speed_hz, msb_first, cs_pin, cs_chip, intr_pin, intr_chip, data } => {
+            let bytes = match parse_hex_bytes(&data) {
+                Ok(b) => b,
+                Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
+            };
+            match wait_interrupt_and_readwrite(intr_pin, &intr_chip, &spi, speed_hz, msb_first, cs_pin, &cs_chip, &bytes) {
+                Ok(buf) => { println!("Interrupt triggered! Received {} bytes: {}", buf.len(), bytes_to_hex(&buf)); process::exit(0); }
+                Err(e) => { eprintln!("Wait interrupt failed: {}", e); process::exit(2); }
             }
         }
     }

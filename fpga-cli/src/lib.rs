@@ -4,7 +4,7 @@ use std::thread;
 use std::time::Duration;
 use spidev::{Spidev, SpidevOptions, SpiModeFlags, SpidevTransfer};
 use clap::ValueEnum;
-use gpio_cdev::{Chip, LineHandle, LineRequestFlags};
+use gpio_cdev::{Chip, LineHandle, LineRequestFlags, EventRequestFlags};
 
 
 /// Apply bit ordering to data: if msb_first is false, reverse bits in each byte
@@ -199,4 +199,49 @@ pub fn spi_read_write(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: 
     // Apply bit order transformation to received data
     let result = apply_bit_order(&rx_buf, msb_first);
     Ok(result)
+}
+
+/// Wait for a rising edge on interrupt pin, then perform SPI read/write
+pub fn wait_interrupt_and_readwrite(
+    intr_pin: u32,
+    intr_chip: &str,
+    spi_device: &str,
+    speed_hz: u32,
+    msb_first: bool,
+    cs_pin: u32,
+    cs_chip: &str,
+    tx_data: &[u8],
+) -> io::Result<Vec<u8>> {
+    // Set up interrupt pin for rising edge detection
+    let mut chip = Chip::new(intr_chip).map_err(os_err)?;
+    let line = chip.get_line(intr_pin).map_err(os_err)?;
+
+    // Request the line for events on rising edge
+    let mut events = line
+        .events(
+            LineRequestFlags::INPUT,
+            EventRequestFlags::RISING_EDGE,
+            "fpga-interrupt"
+        )
+        .map_err(os_err)?;
+
+    println!("Waiting for rising edge on interrupt pin {}...", intr_pin);
+
+    // Wait for the rising edge event using the iterator interface
+    for event in &mut events {
+        match event {
+            Ok(_event) => {
+                println!("Rising edge detected!");
+
+                // Perform the SPI read/write operation
+                println!("Performing SPI read/write...");
+                return spi_read_write(spi_device, speed_hz, msb_first, cs_pin, cs_chip, tx_data);
+            }
+            Err(e) => {
+                return Err(io::Error::new(io::ErrorKind::Other, format!("Event error: {}", e)));
+            }
+        }
+    }
+
+    Err(io::Error::new(io::ErrorKind::Other, "No events received"))
 }
