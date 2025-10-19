@@ -146,7 +146,7 @@ fn open_spi(spi_device: &str, speed_hz: u32) -> io::Result<Spidev> {
     let options = SpidevOptions::new()
         .bits_per_word(8)
         .max_speed_hz(speed_hz)
-        .mode(SpiModeFlags::SPI_MODE_0)
+        .mode(SpiModeFlags::SPI_MODE_1)
         .build();
     spi.configure(&options)?;
     Ok(spi)

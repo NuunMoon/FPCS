@@ -65,7 +65,7 @@ enum Commands {
         /// SPI clock speed in Hz
         #[arg(long, default_value_t = 100_000u32)]
         speed_hz: u32,
-        /// Transmit MSB first (default) or LSB first with --no-msb-first
+        /// Transmit MSB first or LSB first (default)
         #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
         msb_first: bool,
         #[arg(long, default_value_t = 5u32)]
@@ -83,7 +83,7 @@ enum Commands {
         /// SPI clock speed in Hz
         #[arg(long, default_value_t = 100_000u32)]
         speed_hz: u32,
-        /// Receive MSB first (default) or LSB first with --no-msb-first
+        /// Transmit MSB first or LSB first (default)
         #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
         msb_first: bool,
         #[arg(long, default_value_t = 5u32)]
@@ -101,7 +101,7 @@ enum Commands {
         /// SPI clock speed in Hz
         #[arg(long, default_value_t = 100_000u32)]
         speed_hz: u32,
-        /// MSB first (default) or LSB first with --no-msb-first for both TX and RX
+        /// Transmit MSB first or LSB first (default)
         #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
         msb_first: bool,
         #[arg(long, default_value_t = 5u32)]
