@@ -6,12 +6,41 @@ use fpga_cli::{spi_send, spi_receive, spi_read_write, wait_interrupt_and_readwri
 
 fn parse_hex_bytes(s: &str) -> Result<Vec<u8>, String> {
     let s = s.trim();
-    let s = if let Some(stripped) = s.strip_prefix("0x") { stripped } else { s };
-    if s.len() % 2 != 0 { return Err("hex string must have even length".into()); }
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i+2], 16).map_err(|e| e.to_string()))
-        .collect()
+    if s.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // If the input contains commas or whitespace, treat it as a list of tokens like "0x02,0x03,0x04" or "02 03 04"
+    if s.contains(',') || s.contains(char::is_whitespace) {
+        s.split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|t| !t.is_empty())
+            .map(|tok| {
+                let tok = tok.trim();
+                let tok = tok
+                    .strip_prefix("0x")
+                    .or_else(|| tok.strip_prefix("0X"))
+                    .unwrap_or(tok);
+                if tok.is_empty() || tok.len() > 2 {
+                    return Err(format!("invalid byte token '{}'", tok));
+                }
+                u8::from_str_radix(tok, 16)
+                    .map_err(|e| format!("invalid hex byte '{}': {}", tok, e))
+            })
+            .collect()
+    } else {
+        // Otherwise treat it as a contiguous hex string like "020304" or "0x020304"
+        let s = s
+            .strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .unwrap_or(s);
+        if s.len() % 2 != 0 {
+            return Err("hex string must have even length".into());
+        }
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|e| e.to_string()))
+            .collect()
+    }
 }
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
