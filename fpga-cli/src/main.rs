@@ -1,8 +1,7 @@
 use clap::{Parser, Subcommand, ArgAction};
 use std::process;
-use fpga_cli::{program_fpga, ProgramOptions, Board};
-use fpga_cli::{spi_send, spi_receive, spi_read_write, wait_interrupt_and_readwrite};
-
+use fpga_cli::{program_fpga, spi_send, spi_receive, spi_read_write, wait_interrupt_and_readwrite};
+use fpga_cli::config::{Board, ProgramOptions, GpioConfig, SpiConfig, SpiMode};
 
 fn parse_hex_bytes(s: &str) -> Result<Vec<u8>, String> {
     let s = s.trim();
@@ -175,10 +174,18 @@ fn main() {
                 binary_path: &binary,
                 spi_device: &spi,
                 spi_speed_hz: speed_hz,
-                reset_pin,
-                reset_chip: &reset_chip,
-                cs_pin,
-                cs_chip: &cs_chip,
+                reset_gpio: GpioConfig {
+                    line: reset_pin,
+                    chip: &reset_chip,
+                    direction: gpio_cdev::LineRequestFlags::OUTPUT,
+                    event_request_flags: None,
+                },
+                cs_gpio: GpioConfig {
+                    line: cs_pin,
+                    chip: &cs_chip,
+                    direction: gpio_cdev::LineRequestFlags::OUTPUT,
+                    event_request_flags: None,
+                },
                 board,
             };
             match program_fpga(&opts) {

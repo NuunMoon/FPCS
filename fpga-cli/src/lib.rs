@@ -2,10 +2,16 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::thread;
 use std::time::Duration;
-use spidev::{Spidev, SpidevOptions, SpiModeFlags, SpidevTransfer};
-use clap::ValueEnum;
-use gpio_cdev::{Chip, LineHandle, LineRequestFlags, EventRequestFlags};
 
+use gpio_cdev::{Chip, LineHandle, LineRequestFlags, EventRequestFlags};
+use spidev::{Spidev, SpidevOptions, SpiModeFlags, SpidevTransfer};
+
+pub mod config;
+use config::{Board, ProgramOptions};
+
+struct Gpio {
+    pub handle: LineHandle,
+}
 
 /// Apply bit ordering to data: if msb_first is false, reverse bits in each byte
 fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
@@ -17,28 +23,6 @@ fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
 }
 
 // --- IO Abstractions ---
-
-pub struct Gpio {
-    handle: LineHandle,
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum Board {
-    Icebreaker,
-    XilinxSpartan,
-}
-
-pub struct ProgramOptions<'a> {
-    pub binary_path: &'a str,
-    pub spi_device: &'a str,
-    pub spi_speed_hz: u32,
-    pub reset_pin: u32,
-    pub reset_chip: &'a str,
-    pub cs_pin: u32,
-    pub cs_chip: &'a str,
-    pub board: Board,
-}
-
 fn os_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
     io::Error::new(io::ErrorKind::Other, e)
 }
@@ -61,6 +45,7 @@ impl Gpio {
     }
 
     /// Read value of the GPIO pin, only works if line is input
+    #[allow(dead_code)]
     pub fn get_value(&self) -> io::Result<()> {
         self.handle.get_value().map_err(os_err).map(|_| ())
     }
@@ -86,8 +71,8 @@ pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
 /// Programming sequence for the Lattice iCE40 (Icebreaker) board.
 fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Initialize GPIO pins using chardev backend
-    let reset_pin = Gpio::new(opts.reset_pin, opts.reset_chip, LineRequestFlags::OUTPUT)?;
-    let cs_pin = Gpio::new(opts.cs_pin, opts.cs_chip, LineRequestFlags::OUTPUT)?;
+    let reset_pin = Gpio::new(opts.reset_gpio.line, opts.reset_gpio.chip, LineRequestFlags::OUTPUT)?;
+    let cs_pin = Gpio::new(opts.cs_gpio.line, opts.cs_gpio.chip, LineRequestFlags::OUTPUT)?;
 
     // Open the binary file
     let mut file = File::open(opts.binary_path)?;
