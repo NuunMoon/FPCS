@@ -28,7 +28,6 @@ pub struct SpiConfig {
     pub bits_per_word: u8,
     pub msb_first: bool,
 }
-
 pub struct GpioConfig<'a> {
     pub line: u32,
     pub chip: &'a str,

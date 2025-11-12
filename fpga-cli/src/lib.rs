@@ -3,14 +3,18 @@ use std::io::{self, Read, Write};
 use std::thread;
 use std::time::Duration;
 
-use gpio_cdev::{Chip, LineHandle, LineRequestFlags, EventRequestFlags};
+use gpio_cdev::{Chip, EventRequestFlags, LineEventHandle, LineHandle, LineRequestFlags};
 use spidev::{Spidev, SpidevOptions, SpiModeFlags, SpidevTransfer};
 
 pub mod config;
-use config::{Board, ProgramOptions};
+use config::{Board, ProgramOptions, GpioConfig};
 
 struct Gpio {
     pub handle: LineHandle,
+}
+
+struct GpioEvent {
+    pub events: LineEventHandle,
 }
 
 /// Apply bit ordering to data: if msb_first is false, reverse bits in each byte
@@ -29,26 +33,42 @@ fn os_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
 
 impl Gpio {
     /// Request a GPIO line as output via the chardev interface.
-    pub fn new(line: u32, chip: &str, direction: LineRequestFlags) -> io::Result<Gpio> {
-        // Open default chip; in future make this configurable if needed.
-        let mut chip = Chip::new(chip).map_err(os_err)?;
-        let line = chip.get_line(line).map_err(os_err)?;
+    pub fn new(config: GpioConfig) -> Self {
+        let mut chip = Chip::new(config.chip).unwrap();
+        let line = chip.get_line(config.line).unwrap();
         let handle = line
-            .request(direction, 0, "fpga-core")
-            .map_err(os_err)?;
-        Ok(Gpio { handle })
+            .request(config.direction, 0, "fpga-core")
+            .unwrap();
+        Gpio { handle }
     }
 
-    /// Set value of the GPIO pin, only works if line is output
     pub fn set_value(&self, value: u8) -> io::Result<()> {
         self.handle.set_value(value).map_err(os_err)
     }
 
-    /// Read value of the GPIO pin, only works if line is input
     #[allow(dead_code)]
-    pub fn get_value(&self) -> io::Result<()> {
-        self.handle.get_value().map_err(os_err).map(|_| ())
+    pub fn get_value(&self) -> io::Result<u8> {
+        self.handle.get_value().map_err(os_err)
     }
+}
+
+impl GpioEvent {
+    /// Request a GPIO line for event detection via the chardev interface.
+    pub fn new(config: GpioConfig) -> Self {
+        let mut chip = Chip::new(config.chip).unwrap();
+        let line = chip.get_line(config.line).unwrap();
+
+        // Request the line for events based on the specified flags
+        let events = line
+            .events(
+                config.direction,
+                config.event_request_flags.unwrap_or(EventRequestFlags::RISING_EDGE),
+                "fpga-interrupt"
+            )
+            .unwrap();
+        GpioEvent { events }
+    }
+
 }
 
 trait BoardOps {
@@ -71,8 +91,20 @@ pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
 /// Programming sequence for the Lattice iCE40 (Icebreaker) board.
 fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Initialize GPIO pins using chardev backend
-    let reset_pin = Gpio::new(opts.reset_gpio.line, opts.reset_gpio.chip, LineRequestFlags::OUTPUT)?;
-    let cs_pin = Gpio::new(opts.cs_gpio.line, opts.cs_gpio.chip, LineRequestFlags::OUTPUT)?;
+    let reset_opts = GpioConfig {
+        line: opts.reset_gpio.line,
+        chip: opts.reset_gpio.chip,
+        direction: opts.reset_gpio.direction.clone(),
+        event_request_flags: None,
+    };
+    let cs_opts = GpioConfig {
+        line: opts.cs_gpio.line,
+        chip: opts.cs_gpio.chip,
+        direction: opts.cs_gpio.direction.clone(),
+        event_request_flags: None,
+    };
+    let reset_pin = Gpio::new(reset_opts);
+    let cs_pin = Gpio::new(cs_opts);
 
     // Open the binary file
     let mut file = File::open(opts.binary_path)?;
@@ -139,7 +171,13 @@ fn open_spi(spi_device: &str, speed_hz: u32) -> io::Result<Spidev> {
 
 /// Send raw bytes over SPI, toggling CS via chardev GPIO
 pub fn spi_send(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, cs_chip: &str, data: &[u8]) -> io::Result<usize> {
-    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
+    let opts = GpioConfig {
+        line: cs_pin,
+        chip: cs_chip,
+        direction: LineRequestFlags::OUTPUT,
+        event_request_flags: None,
+    };
+    let cs = Gpio::new(opts);
     let mut spi = open_spi(spi_device, speed_hz)?;
     let send_data = apply_bit_order(data, msb_first);
     cs.set_value(0)?;
@@ -152,7 +190,13 @@ pub fn spi_send(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, c
 
 /// Receive bytes over SPI, toggling CS via chardev GPIO
 pub fn spi_receive(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, cs_chip: &str, len: usize) -> io::Result<Vec<u8>> {
-    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
+    let opts = GpioConfig {
+        line: cs_pin,
+        chip: cs_chip,
+        direction: LineRequestFlags::OUTPUT,
+        event_request_flags: None,
+    };
+    let cs = Gpio::new(opts);
     let mut spi = open_spi(spi_device, speed_hz)?;
     let mut buf = vec![0u8; len];
     cs.set_value(0)?;
@@ -165,7 +209,13 @@ pub fn spi_receive(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32
 
 /// Full-duplex SPI transfer: send and receive data simultaneously
 pub fn spi_read_write(spi_device: &str, speed_hz: u32, msb_first: bool, cs_pin: u32, cs_chip: &str, tx_data: &[u8]) -> io::Result<Vec<u8>> {
-    let cs = Gpio::new(cs_pin, cs_chip, LineRequestFlags::OUTPUT)?;
+    let opts = GpioConfig {
+        line: cs_pin,
+        chip: cs_chip,
+        direction: LineRequestFlags::OUTPUT,
+        event_request_flags: None,
+    };
+    let cs = Gpio::new(opts);
     let spi = open_spi(spi_device, speed_hz)?;
 
     // Apply bit order transformation to transmit data
@@ -197,23 +247,22 @@ pub fn wait_interrupt_and_readwrite(
     cs_chip: &str,
     tx_data: &[u8],
 ) -> io::Result<Vec<u8>> {
-    // Set up interrupt pin for rising edge detection
-    let mut chip = Chip::new(intr_chip).map_err(os_err)?;
-    let line = chip.get_line(intr_pin).map_err(os_err)?;
 
-    // Request the line for events on rising edge
-    let mut events = line
-        .events(
-            LineRequestFlags::INPUT,
-            EventRequestFlags::RISING_EDGE,
-            "fpga-interrupt"
-        )
-        .map_err(os_err)?;
+
+
+    let intr_opts = GpioConfig {
+        line: intr_pin,
+        chip: intr_chip,
+        direction: LineRequestFlags::INPUT,
+        event_request_flags: Some(EventRequestFlags::RISING_EDGE),
+    };
+
+    let mut intr_event = GpioEvent::new(intr_opts);
 
     println!("Waiting for rising edge on interrupt pin {}...", intr_pin);
 
     // Wait for the rising edge event using the iterator interface
-    for event in &mut events {
+    for event in &mut intr_event.events {
         match event {
             Ok(_event) => {
                 println!("Rising edge detected!");
