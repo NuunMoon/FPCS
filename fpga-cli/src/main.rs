@@ -63,26 +63,19 @@ enum Commands {
     Program {
         #[arg(short, long, default_value = "/home/debian/dual_blink.bin")]
         binary: String,
-
         #[arg(short, long, default_value = "/dev/spidev0.0")]
         spi: String,
-
         /// SPI clock speed in Hz
         #[arg(long, default_value_t = 10_000_000u32)]
         speed_hz: u32,
-
         #[arg(long, default_value_t = 19u32)]
         reset_pin: u32,
-
         #[arg(short, long, default_value = "/dev/gpiochip1")]
         reset_chip: String,
-
         #[arg(long, default_value_t = 5u32)]
         cs_pin: u32,
-
         #[arg(short, long, default_value = "/dev/gpiochip0")]
         cs_chip: String,
-
         #[arg(long, value_enum, default_value_t = Board::Icebreaker)]
         board: Board,
     },
