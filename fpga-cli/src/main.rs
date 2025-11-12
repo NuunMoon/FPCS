@@ -57,96 +57,83 @@ struct Cli {
     command: Commands,
 }
 
+/// Common SPI options shared between commands
+#[derive(Parser, Debug, Clone)]
+pub struct SpiArgs {
+    #[arg(short, long, default_value = "/dev/spidev0.0")]
+    pub device: String,
+    #[arg(long, default_value_t = 10_000_000u32)]
+    pub speed_hz: u32,
+    /// Transmit MSB first (default: LSB first if not set)
+    #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
+    pub msb_first: bool,
+}
+
+#[derive(Parser, Debug, Clone)]
+pub struct CsPinArgs {
+    /// Chip-select (CS) pin number
+    #[arg(long, default_value_t = 5u32)]
+    pub pin: u32,
+
+    /// GPIO chip for CS pin
+    #[arg(short, long, default_value = "/dev/gpiochip0")]
+    pub chip: String,
+}
+
+
 #[derive(Subcommand, Debug)]
 enum Commands {
     /// Program the FPGA with a binary file
     Program {
         #[arg(short, long, default_value = "/home/debian/dual_blink.bin")]
         binary: String,
-        #[arg(short, long, default_value = "/dev/spidev0.0")]
-        spi: String,
-        /// SPI clock speed in Hz
-        #[arg(long, default_value_t = 10_000_000u32)]
-        speed_hz: u32,
+        #[command(flatten)]
+        spi: SpiArgs,
+        #[command(flatten)]
+        cs: CsPinArgs,
         #[arg(long, default_value_t = 19u32)]
         reset_pin: u32,
         #[arg(short, long, default_value = "/dev/gpiochip1")]
         reset_chip: String,
-        #[arg(long, default_value_t = 5u32)]
-        cs_pin: u32,
-        #[arg(short, long, default_value = "/dev/gpiochip0")]
-        cs_chip: String,
         #[arg(long, value_enum, default_value_t = Board::Icebreaker)]
         board: Board,
     },
     /// Send data over SPI
     Send {
-        #[arg(short, long, default_value = "/dev/spidev0.0")]
-        spi: String,
-        /// SPI clock speed in Hz
-        #[arg(long, default_value_t = 100_000u32)]
-        speed_hz: u32,
-        /// Transmit MSB first or LSB first (default)
-        #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
-        msb_first: bool,
-        #[arg(long, default_value_t = 5u32)]
-        cs_pin: u32,
-        #[arg(short, long, default_value = "/dev/gpiochip0")]
-        cs_chip: String,
+        #[command(flatten)]
+        spi: SpiArgs,
+        #[command(flatten)]
+        cs: CsPinArgs,
         /// Data to send (hex string, e.g. "deadbeef")
         #[arg(short, long)]
-        data: String,
+        bytes: String,
     },
     /// Receive data from SPI
     Receive {
-        #[arg(short, long, default_value = "/dev/spidev0.0")]
-        spi: String,
-        /// SPI clock speed in Hz
-        #[arg(long, default_value_t = 100_000u32)]
-        speed_hz: u32,
-        /// Transmit MSB first or LSB first (default)
-        #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
-        msb_first: bool,
-        #[arg(long, default_value_t = 5u32)]
-        cs_pin: u32,
-        #[arg(short, long, default_value = "/dev/gpiochip0")]
-        cs_chip: String,
+        #[command(flatten)]
+        spi: SpiArgs,
+        #[command(flatten)]
+        cs: CsPinArgs,
         /// Number of bytes to read
         #[arg(short, long)]
         len: usize,
     },
     /// Full-duplex SPI transfer: send data and receive response simultaneously
     ReadWrite {
-        #[arg(short, long, default_value = "/dev/spidev0.0")]
-        spi: String,
-        /// SPI clock speed in Hz
-        #[arg(long, default_value_t = 100_000u32)]
-        speed_hz: u32,
-        /// Transmit MSB first or LSB first (default)
-        #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
-        msb_first: bool,
-        #[arg(long, default_value_t = 5u32)]
-        cs_pin: u32,
-        #[arg(short, long, default_value = "/dev/gpiochip0")]
-        cs_chip: String,
+        #[command(flatten)]
+        spi: SpiArgs,
+        #[command(flatten)]
+        cs: CsPinArgs,
         /// Data to send (hex string, e.g. "deadbeef")
         #[arg(short, long)]
-        data: String,
+        bytes: String,
     },
     /// Wait for interrupt on pin, then perform SPI read/write
     WaitInterrupt {
-        #[arg(short, long, default_value = "/dev/spidev0.0")]
-        spi: String,
-        /// SPI clock speed in Hz
-        #[arg(long, default_value_t = 100_000u32)]
-        speed_hz: u32,
-        /// MSB first (default) or LSB first with --no-msb-first for both TX and RX
-        #[arg(long, default_value_t = true, action = ArgAction::Set)]
-        msb_first: bool,
-        #[arg(long, default_value_t = 5u32)]
-        cs_pin: u32,
-        #[arg(short, long, default_value = "/dev/gpiochip0")]
-        cs_chip: String,
+        #[command(flatten)]
+        spi: SpiArgs,
+        #[command(flatten)]
+        cs: CsPinArgs,
         /// Interrupt pin number (default: 15 for chip 1)
         #[arg(long, default_value_t = 15u32)]
         intr_pin: u32,
@@ -181,13 +168,13 @@ fn make_gpio_output<'a>(line: u32, chip: &'a str) -> GpioConfig<'a> {
 fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Program { binary, spi, speed_hz, reset_pin, reset_chip, cs_pin, cs_chip, board } => {
+        Commands::Program { binary, spi, cs, reset_pin, reset_chip, board } => {
             let opts = ProgramOptions {
                 board,
                 binary_path: &binary,
                 reset_gpio: make_gpio_output(reset_pin, &reset_chip),
-                cs_gpio: make_gpio_output(cs_pin, &cs_chip),
-                spi_config: make_spi_config(&spi, speed_hz, false),
+                cs_gpio: make_gpio_output(cs.pin, &cs.chip),
+                spi_config: make_spi_config(&spi.device, spi.speed_hz, false),
             };
             match program_fpga(&opts) {
                 Ok(bytes) => {
@@ -200,31 +187,31 @@ fn main() {
                 }
             }
         }
-        Commands::Send { spi, speed_hz, msb_first, cs_pin, cs_chip, data } => {
-            let bytes = match parse_hex_bytes(&data) {
+        Commands::Send { spi, cs, bytes } => {
+            let bytes = match parse_hex_bytes(&bytes) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
 
-            let cs_gpio = make_gpio_output(cs_pin, &cs_chip);
-            let spi_config = make_spi_config(&spi, speed_hz, false);
+            let cs_gpio = make_gpio_output(cs.pin, &cs.chip);
+            let spi_config = make_spi_config(&spi.device, spi.speed_hz, spi.msb_first);
             match spi_send(&spi_config, cs_gpio, &bytes) {
                 Ok(n) => { println!("Sent {} bytes: {}", n, bytes_to_hex(&bytes)); process::exit(0); }
                 Err(e) => { eprintln!("SPI send failed: {}", e); process::exit(2); }
             }
         }
-        Commands::Receive { spi, speed_hz, msb_first, cs_pin, cs_chip, len } => {
-            let cs_gpio = make_gpio_output(cs_pin, &cs_chip);
-            let spi_config = make_spi_config(&spi, speed_hz, msb_first);
+        Commands::Receive { spi, cs, len } => {
+            let cs_gpio = make_gpio_output(cs.pin, &cs.chip);
+            let spi_config = make_spi_config(&spi.device, spi.speed_hz, spi.msb_first);
             match spi_receive(&spi_config, cs_gpio, len) {
                 Ok(buf) => { println!("Received {} bytes: {}", buf.len(), bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI receive failed: {}", e); process::exit(2); }
             }
         }
-        Commands::ReadWrite { spi, speed_hz, msb_first, cs_pin, cs_chip, data } => {
-            let cs_gpio = make_gpio_output(cs_pin, &cs_chip);
-            let spi_config = make_spi_config(&spi, speed_hz, msb_first);
-            let bytes = match parse_hex_bytes(&data) {
+        Commands::ReadWrite { spi, cs, bytes } => {
+            let cs_gpio = make_gpio_output(cs.pin, &cs.chip);
+            let spi_config = make_spi_config(&spi.device, spi.speed_hz, spi.msb_first);
+            let bytes = match parse_hex_bytes(&bytes) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
@@ -233,10 +220,10 @@ fn main() {
                 Err(e) => { eprintln!("SPI read/write failed: {}", e); process::exit(2); }
             }
         }
-        Commands::WaitInterrupt { spi, speed_hz, msb_first, cs_pin, cs_chip, intr_pin, intr_chip, data } => {
+        Commands::WaitInterrupt { spi, cs, intr_pin, intr_chip, data } => {
             let intr_gpio = make_gpio_output(intr_pin, &intr_chip);
-            let cs_gpio = make_gpio_output(cs_pin, &cs_chip);
-            let spi_config = make_spi_config(&spi, speed_hz, msb_first);
+            let cs_gpio = make_gpio_output(cs.pin, &cs.chip);
+            let spi_config = make_spi_config(&spi.device, spi.speed_hz, spi.msb_first);
             let bytes = match parse_hex_bytes(&data) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }

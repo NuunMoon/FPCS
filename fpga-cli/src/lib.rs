@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::thread;
 use std::time::Duration;
 
-use gpio_cdev::{Chip, EventRequestFlags, LineEventHandle, LineHandle, LineRequestFlags};
+use gpio_cdev::{Chip, EventRequestFlags, LineEventHandle, LineHandle};
 use spidev::{Spidev, SpidevOptions, SpidevTransfer};
 
 pub mod config;
