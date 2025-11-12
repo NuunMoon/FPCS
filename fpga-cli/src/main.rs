@@ -171,9 +171,8 @@ fn main() {
     match cli.command {
         Commands::Program { binary, spi, speed_hz, reset_pin, reset_chip, cs_pin, cs_chip, board } => {
             let opts = ProgramOptions {
+                board,
                 binary_path: &binary,
-                spi_device: &spi,
-                spi_speed_hz: speed_hz,
                 reset_gpio: GpioConfig {
                     line: reset_pin,
                     chip: &reset_chip,
@@ -186,7 +185,13 @@ fn main() {
                     direction: gpio_cdev::LineRequestFlags::OUTPUT,
                     event_request_flags: None,
                 },
-                board,
+                spi_config: SpiConfig {
+                    device: &spi,
+                    speed_hz,
+                    mode: SpiMode::Mode1,
+                    bits_per_word: 8,
+                    msb_first: false,
+                },
             };
             match program_fpga(&opts) {
                 Ok(bytes) => {
@@ -204,33 +209,92 @@ fn main() {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
-            match spi_send(&spi, speed_hz, msb_first, cs_pin, &cs_chip, &bytes) {
+
+            let cs_gpio = GpioConfig {
+                line: cs_pin,
+                chip: &cs_chip,
+                direction: gpio_cdev::LineRequestFlags::OUTPUT,
+                event_request_flags: None,
+            };
+            let spi_config = SpiConfig {
+                device: &spi,
+                speed_hz,
+                mode: SpiMode::Mode1,
+                bits_per_word: 8,
+                msb_first,
+            };
+            match spi_send(&spi_config, cs_gpio, &bytes) {
                 Ok(n) => { println!("Sent {} bytes: {}", n, bytes_to_hex(&bytes)); process::exit(0); }
                 Err(e) => { eprintln!("SPI send failed: {}", e); process::exit(2); }
             }
         }
         Commands::Receive { spi, speed_hz, msb_first, cs_pin, cs_chip, len } => {
-            match spi_receive(&spi, speed_hz, msb_first, cs_pin, &cs_chip, len) {
+            let cs_gpio = GpioConfig {
+                line: cs_pin,
+                chip: &cs_chip,
+                direction: gpio_cdev::LineRequestFlags::OUTPUT,
+                event_request_flags: None,
+            };
+            let spi_config = SpiConfig {
+                device: &spi,
+                speed_hz,
+                mode: SpiMode::Mode1,
+                bits_per_word: 8,
+                msb_first,
+            };
+            match spi_receive(&spi_config, cs_gpio, len) {
                 Ok(buf) => { println!("Received {} bytes: {}", buf.len(), bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI receive failed: {}", e); process::exit(2); }
             }
         }
         Commands::ReadWrite { spi, speed_hz, msb_first, cs_pin, cs_chip, data } => {
+            let cs_gpio = GpioConfig {
+                line: cs_pin,
+                chip: &cs_chip,
+                direction: gpio_cdev::LineRequestFlags::OUTPUT,
+                event_request_flags: None,
+            };
+            let spi_config = SpiConfig {
+                device: &spi,
+                speed_hz,
+                mode: SpiMode::Mode1,
+                bits_per_word: 8,
+                msb_first,
+            };
             let bytes = match parse_hex_bytes(&data) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
-            match spi_read_write(&spi, speed_hz, msb_first, cs_pin, &cs_chip, &bytes) {
+            match spi_read_write(&spi_config, cs_gpio, &bytes) {
                 Ok(buf) => { println!("Received {} bytes: {}", buf.len(), bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("SPI read/write failed: {}", e); process::exit(2); }
             }
         }
         Commands::WaitInterrupt { spi, speed_hz, msb_first, cs_pin, cs_chip, intr_pin, intr_chip, data } => {
+            let cs_gpio = GpioConfig {
+                line: cs_pin,
+                chip: &cs_chip,
+                direction: gpio_cdev::LineRequestFlags::OUTPUT,
+                event_request_flags: None,
+            };
+            let intr_gpio = GpioConfig {
+                line: intr_pin,
+                chip: &intr_chip,
+                direction: gpio_cdev::LineRequestFlags::INPUT,
+                event_request_flags: None,
+            };
+            let spi_config = SpiConfig {
+                device: &spi,
+                speed_hz,
+                mode: SpiMode::Mode1,
+                bits_per_word: 8,
+                msb_first,
+            };
             let bytes = match parse_hex_bytes(&data) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Invalid hex data: {}", e); process::exit(2); }
             };
-            match wait_interrupt_and_readwrite(intr_pin, &intr_chip, &spi, speed_hz, msb_first, cs_pin, &cs_chip, &bytes) {
+            match wait_interrupt_and_readwrite(&spi_config, cs_gpio, intr_gpio, &bytes) {
                 Ok(buf) => { println!("Interrupt triggered! Received {} bytes: {}", buf.len(), bytes_to_hex(&buf)); process::exit(0); }
                 Err(e) => { eprintln!("Wait interrupt failed: {}", e); process::exit(2); }
             }

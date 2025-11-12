@@ -21,8 +21,8 @@ impl From<SpiMode> for SpiModeFlags {
     }
 }
 
-#[derive(Debug, Clone, Copy, Parser)]
-pub struct SpiConfig {
+pub struct SpiConfig<'a> {
+    pub device: &'a str,
     pub speed_hz: u32,
     pub mode: SpiMode,
     pub bits_per_word: u8,
@@ -43,8 +43,7 @@ pub enum Board {
 
 pub struct ProgramOptions<'a> {
     pub binary_path: &'a str,
-    pub spi_device: &'a str,
-    pub spi_speed_hz: u32,
+    pub spi_config: SpiConfig<'a>,
     pub reset_gpio: GpioConfig<'a>,
     pub cs_gpio: GpioConfig<'a>,
     pub board: Board,
