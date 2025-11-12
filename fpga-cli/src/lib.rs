@@ -117,17 +117,12 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Set RST and CS both to 0
     cs_pin.set_value(0)?;     // Assert CS (low)
     reset_pin.set_value(0)?;  // Assert reset (low)
-
-
     // Wait at least 1000 microseconds (1 millisecond)
     thread::sleep(Duration::from_micros(1000));
-
     // Set RST to 1
     reset_pin.set_value(1)?;  // Release reset (high)
-
     // Wait at least 2000 microseconds (2 milliseconds)
     thread::sleep(Duration::from_micros(2000));
-
     // Toggle CS to 0
     cs_pin.set_value(1)?;     // Assert CS (low)
     // Write the binary data to SPI
@@ -135,20 +130,11 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     let mut data = Vec::new();
     let total_bytes = file.read_to_end(&mut data)?;
     spi.write(&data)?;
-
     // Write small number of dummy bytes (kept as 20 here to match the original changed value)
-    let dummy_bytes = vec![0u8; 100];
+    let dummy_bytes = vec![0u8; 20];
     spi.write(&dummy_bytes)?;
-
     // Wait until CDONE is high
     thread::sleep(Duration::from_secs(1));
-
-    //let dummy_bytes = vec![0u8; 100];
-    //spi.write(&dummy_bytes)?;
-
-    // Release CS
-    //cs_pin.set_value(1)?;
-
     Ok(total_bytes)
 }
 
