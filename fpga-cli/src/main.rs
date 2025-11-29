@@ -95,7 +95,6 @@ enum Commands {
         spi: SpiArgs,
         #[command(flatten)]
         cs: CsPinArgs,
-        // CHANGED: Use HexData wrapper
         #[arg(short, long, value_parser = parse_hex_string)]
         bytes: HexData,
     },
@@ -112,7 +111,6 @@ enum Commands {
         spi: SpiArgs,
         #[command(flatten)]
         cs: CsPinArgs,
-        // CHANGED: Use HexData wrapper
         #[arg(short, long, value_parser = parse_hex_string)]
         bytes: HexData,
     },
@@ -125,7 +123,6 @@ enum Commands {
         intr_pin: u32,
         #[arg(long, default_value = "/dev/gpiochip0")]
         intr_chip: String,
-        // CHANGED: Use HexData wrapper
         #[arg(short, long, value_parser = parse_hex_string)]
         data: HexData,
     },
@@ -179,7 +176,7 @@ fn main() -> Result<()> {
             let cs_gpio = make_gpio_output(cs.pin, cs.chip);
             let spi_config = make_spi_config(spi.device, spi.speed_hz, spi.msb_first);
 
-            // Access inner vector via .0
+            // Access inner vector via .0 because of HexData wrapper
             let n = spi_send(&spi_config, cs_gpio, &bytes.0).context("SPI Send failed")?;
             println!("Sent {} bytes: {}", n, bytes_to_hex(&bytes.0));
         }
