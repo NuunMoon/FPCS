@@ -10,4 +10,5 @@ gpio-cdev = "0.6.0"
 anyhow = "1.0"
 hex = "0.4"
 serde = { version = "1.0", features = ["derive"] }
-serde_yaml = "0.9"
+serde_yaml = "0.9.34-deprecated"
+directories = "6.0"

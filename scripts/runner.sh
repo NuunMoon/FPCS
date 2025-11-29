@@ -29,9 +29,9 @@ fi
 EXE_NAME=$(basename "${EXE_PATH}")
 echo "Running the application on $SSH_TARGET"
 echo "exe path: $EXE_PATH"
-rsync --info=progress0 --chmod=+x --mkpath "${EXE_PATH}" "${SSH_TARGET}":/tmp/runner/"${EXE_NAME}"
-
+rsync --info=progress0 "${EXE_PATH}" "${SSH_TARGET}":/home/debian/"${EXE_NAME}"
+rsync --info=progress0 fpga-cli/fpga_config.yaml "${SSH_TARGET}":/home/debian/fpga_config.yaml
 
 
 # shellcheck disable=SC2029
-ssh -q "${SSH_TARGET}" "/tmp/runner/${EXE_NAME} ${REMOTE_ARGS}"
+ssh -q "${SSH_TARGET}" "/home/debian/${EXE_NAME} ${REMOTE_ARGS}"
