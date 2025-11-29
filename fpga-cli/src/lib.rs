@@ -95,13 +95,13 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Initialize GPIO pins using chardev backend
     let reset_opts = GpioConfig {
         line: opts.reset_gpio.line,
-        chip: opts.reset_gpio.chip,
+        chip: opts.reset_gpio.chip.clone(),
         direction: opts.reset_gpio.direction.clone(),
         event_request_flags: None,
     };
     let cs_opts = GpioConfig {
         line: opts.cs_gpio.line,
-        chip: opts.cs_gpio.chip,
+        chip: opts.cs_gpio.chip.clone(),
         direction: opts.cs_gpio.direction.clone(),
         event_request_flags: None,
     };
@@ -112,7 +112,7 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     let mut spi = open_spi(&opts.spi_config)?;
 
     // Open the binary file
-    let mut file = File::open(opts.binary_path)?;
+    let mut file = File::open(&opts.binary_path)?;
 
     // Set RST and CS both to 0
     cs_pin.set_value(0)?;     // Assert CS (low)
@@ -147,7 +147,7 @@ fn program_xilinx_spartan(_opts: &ProgramOptions) -> io::Result<usize> {
 }
 
 fn open_spi(spi_config: &SpiConfig) -> io::Result<Spidev> {
-    let mut spi = Spidev::open(spi_config.device)?;
+    let mut spi = Spidev::open(&spi_config.device)?;
     let options = SpidevOptions::new()
         .bits_per_word(spi_config.bits_per_word)
         .max_speed_hz(spi_config.speed_hz)
