@@ -55,30 +55,28 @@ impl fmt::Debug for GpioConfig {
     }
 }
 
+impl Clone for GpioConfig {
+    fn clone(&self) -> Self {
+        Self {
+            line: self.line,
+            chip: self.chip.clone(),
+            direction: self.direction.clone(), // LineRequestFlags is copyable
+            event_request_flags: None, // EventRequestFlags does not implement Clone
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Board {
     Icebreaker,
     XilinxSpartan,
 }
 
-// REMOVED: #[derive(Debug, Clone)] because it contains GpioConfig
+#[derive(Debug, Clone)]
 pub struct ProgramOptions {
     pub binary_path: PathBuf,
     pub spi_config: SpiConfig,
     pub reset_gpio: GpioConfig,
     pub cs_gpio: GpioConfig,
     pub board: Board,
-}
-
-// Manual Debug to support GpioConfig's manual implementation
-impl fmt::Debug for ProgramOptions {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ProgramOptions")
-            .field("binary_path", &self.binary_path)
-            .field("spi_config", &self.spi_config)
-            .field("reset_gpio", &self.reset_gpio)
-            .field("cs_gpio", &self.cs_gpio)
-            .field("board", &self.board)
-            .finish()
-    }
 }
