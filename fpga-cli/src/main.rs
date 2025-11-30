@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand, ArgAction};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::path::PathBuf;
 
 use fpga_cli::{program_fpga, spi_send, spi_receive, spi_read_write, wait_interrupt_and_readwrite};

@@ -3,23 +3,28 @@ use std::io::{self, Read, Write};
 use std::thread;
 use std::time::Duration;
 
-use gpio_cdev::{Chip, EventRequestFlags, LineEventHandle, LineHandle};
+// Fontos: LineRequestFlags-et is importálni kell
+use gpio_cdev::{Chip, EventRequestFlags, LineEventHandle, LineHandle, LineRequestFlags};
 use spidev::{Spidev, SpidevOptions, SpidevTransfer};
 
 pub mod config;
-use config::{Board, ProgramOptions, GpioConfig};
+use config::{Board, ProgramOptions, GpioConfig, SpiConfig};
 
-use crate::config::SpiConfig;
-
-struct Gpio {
+// Wrapper structs - Hasznos absztrakció a gpio_cdev fölé
+pub struct Gpio {
     pub handle: LineHandle,
 }
 
-struct GpioEvent {
+pub struct GpioEvent {
     pub events: LineEventHandle,
 }
 
-/// Apply bit ordering to data: if msb_first is false, reverse bits in each byte
+/// Helper az external error-ok std::io::Error-ra konvertálásához
+fn os_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
+    io::Error::new(io::ErrorKind::Other, e)
+}
+
+/// Bit sorrend megfordítása, ha nem MSB first
 fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
     if msb_first {
         data.to_vec()
@@ -28,20 +33,19 @@ fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
     }
 }
 
-// --- IO Abstractions ---
-fn os_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
-    io::Error::new(io::ErrorKind::Other, e)
-}
-
 impl Gpio {
-    /// Request a GPIO line as output via the chardev interface.
-    pub fn new(config: GpioConfig) -> Self {
-        let mut chip = Chip::new(config.chip).unwrap();
-        let line = chip.get_line(config.line).unwrap();
+    /// GPIO kimenet kérése.
+    /// Érték szerint (by value) veszi át a configot, hogy a nem másolható
+    /// flag-eket (EventRequestFlags) birtokba vehesse.
+    pub fn new(config: GpioConfig) -> io::Result<Self> {
+        let mut chip = Chip::new(&config.chip).map_err(os_err)?;
+        let line = chip.get_line(config.line).map_err(os_err)?;
+
         let handle = line
-            .request(config.direction, 0, "fpga-core")
-            .unwrap();
-        Gpio { handle }
+            .request(config.direction, 0, "fpga-cli")
+            .map_err(os_err)?;
+
+        Ok(Gpio { handle })
     }
 
     pub fn set_value(&self, value: u8) -> io::Result<()> {
@@ -55,22 +59,22 @@ impl Gpio {
 }
 
 impl GpioEvent {
-    /// Request a GPIO line for event detection via the chardev interface.
-    pub fn new(config: GpioConfig) -> Self {
-        let mut chip = Chip::new(config.chip).unwrap();
-        let line = chip.get_line(config.line).unwrap();
+    /// GPIO interrupt kérése.
+    pub fn new(config: GpioConfig) -> io::Result<Self> {
+        let mut chip = Chip::new(&config.chip).map_err(os_err)?;
+        let line = chip.get_line(config.line).map_err(os_err)?;
 
-        // Request the line for events based on the specified flags
+        // Event figyelés beállítása
         let events = line
             .events(
-                config.direction,
+                LineRequestFlags::INPUT, // Interrupt csak bemeneten lehet
                 config.event_request_flags.unwrap_or(EventRequestFlags::RISING_EDGE),
-                "fpga-interrupt"
+                "fpga-intr"
             )
-            .unwrap();
-        GpioEvent { events }
-    }
+            .map_err(os_err)?;
 
+        Ok(GpioEvent { events })
+    }
 }
 
 trait BoardOps {
@@ -90,29 +94,34 @@ pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
     opts.board.program(opts)
 }
 
-/// Programming sequence for the Lattice iCE40 (Icebreaker) board.
+/// Lattice iCE40 (Icebreaker) programozási szekvencia.
 fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
-    // Initialize GPIO pins using chardev backend
-    let reset_opts = GpioConfig {
+    // Clone gpio flags because GpioConfig contains non-Copy types
+    let reset_conf = GpioConfig {
         line: opts.reset_gpio.line,
         chip: opts.reset_gpio.chip.clone(),
         direction: opts.reset_gpio.direction.clone(),
         event_request_flags: None,
     };
-    let cs_opts = GpioConfig {
+
+    let cs_conf = GpioConfig {
         line: opts.cs_gpio.line,
         chip: opts.cs_gpio.chip.clone(),
         direction: opts.cs_gpio.direction.clone(),
         event_request_flags: None,
     };
-    let reset_pin = Gpio::new(reset_opts);
-    let cs_pin = Gpio::new(cs_opts);
 
-    // Open and configure SPI device
+    // GPIO-k inicializálása (unwrap helyett ?)
+    let reset_pin = Gpio::new(reset_conf)?;
+    let cs_pin = Gpio::new(cs_conf)?;
+
+    // SPI megnyitása
     let mut spi = open_spi(&opts.spi_config)?;
 
     // Open the binary file
     let mut file = File::open(&opts.binary_path)?;
+    let mut data = Vec::new();
+    let total_bytes = file.read_to_end(&mut data)?;
 
     // Set RST and CS both to 0
     cs_pin.set_value(0)?;     // Assert CS (low)
@@ -123,14 +132,12 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     reset_pin.set_value(1)?;  // Release reset (high)
     // Wait at least 2000 microseconds (2 milliseconds)
     thread::sleep(Duration::from_micros(2000));
-    // Toggle CS to 0
+    // Toggle CS to 1
     cs_pin.set_value(1)?;     // Assert CS (low)
     // Write the binary data to SPI
-    // Read the entire file into a buffer first
-    let mut data = Vec::new();
-    let total_bytes = file.read_to_end(&mut data)?;
     spi.write(&data)?;
-    // Write small number of dummy bytes (kept as 20 here to match the original changed value)
+
+    // Write small number of dummy bytes
     let dummy_bytes = vec![0u8; 20];
     spi.write(&dummy_bytes)?;
     // Wait until CDONE is high
@@ -139,9 +146,7 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
 }
 
 fn program_xilinx_spartan(_opts: &ProgramOptions) -> io::Result<usize> {
-    // TODO: implement real programming sequence for Spartan. Keep this simple
-    // placeholder so callers can select the board type and later extend
-    // communication paths.
+    // Placeholder
     thread::sleep(Duration::from_millis(50));
     Ok(0)
 }
@@ -159,20 +164,18 @@ fn open_spi(spi_config: &SpiConfig) -> io::Result<Spidev> {
 
 /// Send raw bytes over SPI, toggling CS via chardev GPIO
 pub fn spi_send(spi_config: &SpiConfig, cs_gpio: GpioConfig, data: &[u8]) -> io::Result<usize> {
-    let cs = Gpio::new(cs_gpio);
+    let cs = Gpio::new(cs_gpio)?;
     let mut spi = open_spi(&spi_config)?;
     let send_data = apply_bit_order(data, spi_config.msb_first);
     cs.set_value(0)?;
-    thread::sleep(Duration::from_millis(1000));
     spi.write(&send_data)?;
-    thread::sleep(Duration::from_millis(1000));
     cs.set_value(1)?;
     Ok(data.len())
 }
 
 /// Receive bytes over SPI, toggling CS via chardev GPIO
 pub fn spi_receive(spi_config: &SpiConfig, cs_gpio: GpioConfig, len: usize) -> io::Result<Vec<u8>> {
-    let cs = Gpio::new(cs_gpio);
+    let cs = Gpio::new(cs_gpio)?;
     let mut spi = open_spi(&spi_config)?;
     let mut buf = vec![0u8; len];
     cs.set_value(0)?;
@@ -185,48 +188,46 @@ pub fn spi_receive(spi_config: &SpiConfig, cs_gpio: GpioConfig, len: usize) -> i
 
 /// Full-duplex SPI transfer: send and receive data simultaneously
 pub fn spi_read_write(spi_config: &SpiConfig, cs_gpio: GpioConfig, tx_data: &[u8]) -> io::Result<Vec<u8>> {
-    let cs = Gpio::new(cs_gpio);
+    let cs = Gpio::new(cs_gpio)?;
     let spi = open_spi(&spi_config)?;
 
-    // Apply bit order transformation to transmit data
     let send_data = apply_bit_order(tx_data, spi_config.msb_first);
-
-    // Create buffer for received data
     let mut rx_buf = vec![0u8; tx_data.len()];
-
-    // Create transfer struct for full-duplex operation
     let mut transfer = SpidevTransfer::read_write(&send_data, &mut rx_buf);
 
     cs.set_value(0)?;
     spi.transfer(&mut transfer)?;
     cs.set_value(1)?;
 
-    // Apply bit order transformation to received data
     let result = apply_bit_order(&rx_buf, spi_config.msb_first);
     Ok(result)
 }
 
 /// Wait for a rising edge on interrupt pin, then perform SPI read/write
-pub fn wait_interrupt_and_readwrite(spi_config: &SpiConfig, cs_gpio: GpioConfig, intr_gpio: GpioConfig, tx_data: &[u8]) -> io::Result<Vec<u8>> {
+pub fn wait_interrupt_and_readwrite(
+    spi_config: &SpiConfig,
+    cs_gpio: GpioConfig,
+    intr_gpio: GpioConfig,
+    tx_data: &[u8]
+) -> io::Result<Vec<u8>> {
     println!("Waiting for rising edge on interrupt pin {}...", intr_gpio.line);
 
-    let mut intr_event = GpioEvent::new(intr_gpio);
+    // Interrupt pin inicializálása
+    let mut intr_event = GpioEvent::new(intr_gpio)?;
 
-    // Wait for the rising edge event using the iterator interface
-    for event in &mut intr_event.events {
-        match event {
-            Ok(_event) => {
+    // Wait for the event using iterator interface
+    if let Some(event_result) = intr_event.events.next() {
+        match event_result {
+            Ok(_) => {
                 println!("Rising edge detected!");
-
-                // Perform the SPI read/write operation
                 println!("Performing SPI read/write...");
                 return spi_read_write(spi_config, cs_gpio, tx_data);
             }
             Err(e) => {
-                return Err(io::Error::new(io::ErrorKind::Other, format!("Event error: {}", e)));
+                return Err(io::Error::new(io::ErrorKind::Other, format!("Event wait error: {}", e)));
             }
         }
     }
 
-    Err(io::Error::new(io::ErrorKind::Other, "No events received"))
+    Err(io::Error::new(io::ErrorKind::Other, "Event stream ended unexpectedly"))
 }
