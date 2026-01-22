@@ -141,7 +141,7 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     let dummy_bytes = vec![0u8; 20];
     spi.write(&dummy_bytes)?;
     // Wait until CDONE is high
-    thread::sleep(Duration::from_secs(1));
+    //thread::sleep(Duration::from_secs(1));
     Ok(total_bytes)
 }
 
