@@ -1,89 +1,258 @@
-# FPCSS — FPGA Programmer & Communication over SPI
+# fpga-cli — FPGA Programmer & SPI Communication Tool
 
-This workspace contains two crates:
+A Rust CLI tool to program FPGAs (Lattice iCE40 / IceBreaker) and communicate over SPI from a BeagleBone or similar Linux host.
 
-- `fpga-core` — a low-level library that implements timing-sensitive programming and SPI/GPIO helpers.
-- `fpga-cli` — a small CLI that uses `fpga-core` to program and communicate with a device from the command line.
+## Features
 
-Overview
---------
-The goal is to program FPGA's (currently only an iCE40 / IceBreaker devboard) from a Beagle-like system using SPI and GPIO lines. The `ice40_example` folder contains example files and build steps for generating the `.bin` used to program the FPGA. This project assumes you've wired the SPI pins and two GPIOs (reset and chip-select) between the host and the devboard.
+- **Program** — Flash bitstream files to iCE40 FPGAs over SPI
+- **Send** — Send raw hex bytes over SPI
+- **Receive** — Read bytes from SPI
+- **ReadWrite** — Full-duplex SPI transfer
+- **WaitInterrupt** — Wait for GPIO interrupt then perform SPI transfer
 
-Important: timing-sensitive code
---------------------------------
-The programming sequence requires specific sleep timings. The library preserves the original timings from the working reference program. Do not change these values unless you fully understand the FPGA's programming requirements and have tested the result on hardware.
+---
 
-Usage
------
-Build the workspace:
+## Installation
 
-This workspace provides a small Rust-based toolchain to program and communicate with FPGAs (example: Lattice iCE40 / IceBreaker) over SPI from a Beagle or other Linux host.
+### Prerequisites
 
-What is included
-- `fpga-core/` — low-level, timing-sensitive programming routines and simple GPIO helpers.
-- `fpga-cli/`  — a tiny command-line tool that uses `fpga-core` to program a binary image over SPI.
-- `ice40_example/` — example bitstream files and helper scripts for generating and flashing an iCE40 image. Currently this contains a very simpel verilog module which blinks the onboard led.
+- Rust toolchain with cross-compilation support for ARM
+- `yq` (for parsing TOML config)
+- SSH access to your target device
 
-Quick overview
---------------
-The programmer opens an SPI device (e.g. `/dev/spidev0.0`), toggles two GPIOs (reset and chip-select) via the sysfs GPIO interface, and streams the binary image to the FPGA using the SPI device. The timing used in `fpga-core` follows a known-good reference; avoid changing sleep timings unless you have hardware to test.
-
-Wiring (typical)
------------------
-Wire the host SPI pins to the FPGA's programming pins. On a Beagle-like board the pins usually are:
-
-- SPI MOSI -> FPGA SDI / SI
-- SPI MISO -> FPGA SDO / SO (if used)
-- SPI SCLK -> FPGA CLK
-- A GPIO -> FPGA nCS (chip select for programming)
-- A GPIO -> FPGA nRST (reset)
-
-Check your board's schematics for exact pin numbers. On Linux use `/dev/spidevX.Y` for the SPI device and the numeric GPIO IDs for sysfs (for example: `51` and `5` in the project's defaults).
-
-Build
------
-Build the entire workspace with Cargo:
+### Install the cross-compilation target
 
 ```bash
-cargo build --workspace
+rustup target add armv7-unknown-linux-musleabihf
 ```
 
-Run locally (example)
----------------------
-The CLI accepts arguments for the binary to program, the SPI device, reset pin and CS pin.
+---
+
+## Development Workflow (using Cargo)
+
+The project uses a remote runner script that automatically builds, deploys, and runs the binary on a remote target via SSH.
+
+### 1. Configure the SSH target
+
+Edit `remote-runner.toml` to set your target device:
+
+```toml
+[ssh]
+target = "dev"
+```
+
+The `target` value should match an entry in your `~/.ssh/config`:
+
+```
+Host dev
+    HostName 192.168.1.100
+    User debian
+    IdentityFile /home/user/.ssh/id_ed25519
+```
+
+To use a different device, either:
+- Change the `target` value in `remote-runner.toml`
+- Or override via environment variable: `SSH_TARGET=mydevice cargo run ...`
+
+### 2. Build and run on the remote target
 
 ```bash
-cargo beagle-cli -- \
-  program \
-  --binary /home/debian/blink_green.bin \
-  --spi /dev/spidev0.0 \
-  --reset-pin 19 \
-  --reset-chip 1
-  --cs-pin 5
-  --cs-chip 0
+# Build and run with default config
+cargo run -p fpga-cli --target armv7-unknown-linux-musleabihf --release
+
+# Or just use
+beagle-cli --release
+
+# Pass subcommands and arguments after --
+beagle-cli -- program --binary /path/to/bitstream.bin
+
+beagle-cli -- send --bytes "0x01,0x02,0x03"
+
+beagle-cli -- read-write --bytes init
 ```
 
-See `ice40_example/` for instructions on generating the binary (`.bin`) to be programmed.
+### 3. Using a different target IP
 
+Option A: Update `remote-runner.toml`:
+```toml
+[ssh]
+target = "beagle2"
+```
 
-Notes and safety
-----------------
-- The programming routine in `fpga-core` uses precise sleeps and SPI timing. Don't change them unless you understand the FPGA programming requirements and can test on hardware.
-- Running the CLI requires permission to access SPI and GPIO sysfs (usually root or appropriate udev rules).
-- Incorrect wiring can damage hardware — double-check connections and voltages.
+Option B: Use environment variable:
+```bash
+SSH_TARGET=beagle2 cargo run -p fpga-cli --target armv7-unknown-linux-musleabihf --release -- program
+```
 
-Files of interest
------------------
-- `fpga-core/src/lib.rs` — implementation of GPIO, SPI setup, and the programming sequence.
-- `fpga-cli/src/main.rs`  — small CLI that selects board type and calls into `fpga-core`.
-- `ice40_example/`        — example binaries and scripts used for testing and generating bitstreams.
+Option C: Use IP directly (must be in SSH config or use user@host):
+```bash
+SSH_TARGET=debian@192.168.1.50 cargo run -p fpga-cli --target armv7-unknown-linux-musleabihf --release -- program
+```
 
-Next steps
-----------
-- Add SPI communication to read/write data, and additionally to continuously read bytes.
-- ✔️ See if 20MHz read/write is possible ✔️
-  - seems like even more is possible, the limit might be the beaglebone itself, as even when I put 1GHz into the speed, it programmed succesfully.
-- Create small application to the FPGA which can read and write over SPI (preserves a state)
-- Benchmark the program, see timings and see what happens if the CPU is loaded with stressng
-  - Create support for optional trigger lines. FPGA pulls this line up signaling that a process is completed -> beagle asks for data over spi -> fpga answers with corect data
-  - Benchmark the delay between interrupt arriving and data arriving
+---
+
+## Using the Binary Directly
+
+### 1. Build the release binary
+
+```bash
+cargo build -p fpga-cli --target armv7-unknown-linux-musleabihf --release
+```
+
+The binary will be at: `target/armv7-unknown-linux-musleabihf/release/fpga-cli`
+
+### 2. Copy to target device
+
+```bash
+scp target/armv7-unknown-linux-musleabihf/release/fpga-cli debian@192.168.1.100:/home/debian/
+scp fpga-cli/fpga_config.yaml debian@192.168.1.100:/home/debian/
+```
+
+### 3. Run on the target
+
+```bash
+ssh debian@192.168.1.100
+
+# Program an FPGA
+./fpga-cli program --binary /home/debian/blink.bin
+
+# Send bytes
+./fpga-cli send --bytes "0x01,0x02,0x03"
+
+# Use named command from config
+./fpga-cli send --bytes init
+
+# Receive 8 bytes
+./fpga-cli receive --len 8
+
+# Full-duplex read/write
+./fpga-cli read-write --bytes "AA BB CC"
+
+# Wait for interrupt then read/write
+./fpga-cli wait-interrupt --data "0x01,0x02"
+```
+
+---
+
+## CLI Reference
+
+### Global Options
+
+| Option | Description |
+|--------|-------------|
+| `--config <PATH>` | Path to YAML config file (default: `fpga_config.yaml` next to binary) |
+
+### Commands
+
+#### `program`
+Program a bitstream to the FPGA.
+
+```bash
+fpga-cli program [OPTIONS]
+
+Options:
+  -b, --binary <PATH>      Path to bitstream file
+  -d, --device <DEVICE>    SPI device (e.g., /dev/spidev0.0)
+      --speed-hz <HZ>      SPI clock speed
+      --pin <PIN>          CS GPIO pin number
+  -c, --chip <CHIP>        CS GPIO chip (e.g., /dev/gpiochip0)
+      --reset-pin <PIN>    Reset GPIO pin number
+  -r, --reset-chip <CHIP>  Reset GPIO chip
+      --board <BOARD>      Board type [icebreaker, xilinx-spartan]
+```
+
+#### `send`
+Send bytes over SPI.
+
+```bash
+fpga-cli send --bytes <HEX_OR_COMMAND>
+
+# Examples:
+fpga-cli send --bytes "0x01,0x02,0x03"
+fpga-cli send --bytes "AA BB CC"
+fpga-cli send --bytes init  # uses named command from config
+```
+
+#### `receive`
+Receive bytes from SPI.
+
+```bash
+fpga-cli receive --len <LENGTH>
+```
+
+#### `read-write`
+Full-duplex SPI transfer.
+
+```bash
+fpga-cli read-write --bytes <HEX_OR_COMMAND>
+```
+
+#### `wait-interrupt`
+Wait for GPIO interrupt, then perform SPI read/write.
+
+```bash
+fpga-cli wait-interrupt --data <HEX_OR_COMMAND> [--intr-pin <PIN>] [--intr-chip <CHIP>]
+```
+
+---
+
+## Configuration File
+
+Create `fpga_config.yaml` to set defaults and define named commands:
+
+```yaml
+spi:
+  device: "/dev/spidev0.0"
+  speed_hz: 1000000
+
+cs:
+  pin: 5
+  chip: "/dev/gpiochip0"
+
+defaults:
+  reset_pin: 19
+  reset_chip: "/dev/gpiochip1"
+  intr_pin: 15
+  intr_chip: "/dev/gpiochip0"
+
+commands:
+  init: "0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x11"
+  invert: "0x02,0x38,0xAE,0x3B,0x48,0x0,0x0,0x0"
+  ping: "AA BB"
+```
+
+Named commands can be used instead of raw hex:
+```bash
+fpga-cli send --bytes init
+fpga-cli read-write --bytes invert
+```
+
+---
+
+## Wiring
+
+| Host (BeagleBone) | FPGA (iCE40) |
+|-------------------|--------------|
+| SPI MOSI | SDI / SI |
+| SPI MISO | SDO / SO |
+| SPI SCLK | SCK |
+| GPIO (CS pin) | SS / CS |
+| GPIO (Reset pin) | CRESET_B |
+
+---
+
+## Troubleshooting
+
+**Permission denied on SPI/GPIO:**
+```bash
+sudo modprobe spidev
+# Or add udev rules for persistent access
+```
+
+**SSH connection issues:**
+- Verify your `~/.ssh/config` has the correct host entry
+- Test with: `ssh dev echo "connected"`
+
+**Binary not found:**
+- Ensure the runner script copied both the binary and config file
+- Check that the binary has execute permissions: `chmod +x fpga-cli`
