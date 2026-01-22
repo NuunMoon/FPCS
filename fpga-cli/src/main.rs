@@ -107,7 +107,7 @@ enum Commands {
         cs: CsPinArgs,
 
         /// Hex string (e.g., "0x01,0x02") OR a command name defined in config
-        #[arg(short, long)] // Changed from 'bytes' to match logic, but argument name is still --bytes or -b
+        #[arg(short, long)]
         bytes: String,
     },
     Receive {
@@ -125,7 +125,7 @@ enum Commands {
         cs: CsPinArgs,
 
         /// Hex string (e.g., "0x01,0x02") OR a command name defined in config
-        #[arg(short, long)] // Changed input type to String
+        #[arg(short, long)]
         bytes: String,
     },
     WaitInterrupt {
@@ -139,7 +139,7 @@ enum Commands {
         intr_chip: Option<String>,
 
         /// Hex string (e.g., "0x01,0x02") OR a command name defined in config
-        #[arg(short, long)] // Changed input type to String
+        #[arg(short, long)]
         data: String,
     },
 }
@@ -213,7 +213,7 @@ fn main() -> Result<()> {
             println!("Programmed {} bytes successfully", bytes);
         }
         Commands::Send { spi, cs, bytes } => {
-            let data = resolve_bytes(&bytes, &app_config)?; // RESOLVE HERE
+            let data = resolve_bytes(&bytes, &app_config)?;
             let n = spi_send(&resolve_spi(&spi, &app_config), resolve_cs(&cs, &app_config), &data)?;
             println!("Sent {} bytes: {}", n, bytes_to_hex(&data));
         }
@@ -222,12 +222,12 @@ fn main() -> Result<()> {
             println!("Received {} bytes: {}", buf.len(), bytes_to_hex(&buf));
         }
         Commands::ReadWrite { spi, cs, bytes } => {
-            let data = resolve_bytes(&bytes, &app_config)?; // RESOLVE HERE
+            let data = resolve_bytes(&bytes, &app_config)?;
             let buf = spi_read_write(&resolve_spi(&spi, &app_config), resolve_cs(&cs, &app_config), &data)?;
             println!("Received {} bytes: {}", buf.len(), bytes_to_hex(&buf));
         }
         Commands::WaitInterrupt { spi, cs, intr_pin, intr_chip, data } => {
-            let bytes_to_send = resolve_bytes(&data, &app_config)?; // RESOLVE HERE
+            let bytes_to_send = resolve_bytes(&data, &app_config)?;
             let i_pin = intr_pin.or_else(|| app_config.defaults.as_ref().and_then(|d| d.intr_pin)).unwrap_or(15);
             let i_chip = intr_chip.or_else(|| app_config.defaults.as_ref().and_then(|d| d.intr_chip.clone())).unwrap_or_else(|| "/dev/gpiochip0".to_string());
 

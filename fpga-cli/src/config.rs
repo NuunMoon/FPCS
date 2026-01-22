@@ -48,7 +48,6 @@ impl fmt::Debug for GpioConfig {
         f.debug_struct("GpioConfig")
             .field("line", &self.line)
             .field("chip", &self.chip)
-            // We assume LineRequestFlags works, if not, remove this line too
             .field("direction", &self.direction)
             .field("event_request_flags", &"Option<EventRequestFlags>") // Placeholder
             .finish()

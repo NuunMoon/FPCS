@@ -10,7 +10,7 @@ use spidev::{Spidev, SpidevOptions, SpidevTransfer};
 pub mod config;
 use config::{Board, ProgramOptions, GpioConfig, SpiConfig};
 
-// Wrapper structs - Hasznos absztrakció a gpio_cdev fölé
+// Wrapper structs
 pub struct Gpio {
     pub handle: LineHandle,
 }
@@ -19,12 +19,12 @@ pub struct GpioEvent {
     pub events: LineEventHandle,
 }
 
-/// Helper az external error-ok std::io::Error-ra konvertálásához
+/// Helper for external errors conversion to std::io::Error
 fn os_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
     io::Error::new(io::ErrorKind::Other, e)
 }
 
-/// Bit sorrend megfordítása, ha nem MSB first
+/// Bit order reversal if not MSB first
 fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
     if msb_first {
         data.to_vec()
@@ -34,9 +34,9 @@ fn apply_bit_order(data: &[u8], msb_first: bool) -> Vec<u8> {
 }
 
 impl Gpio {
-    /// GPIO kimenet kérése.
-    /// Érték szerint (by value) veszi át a configot, hogy a nem másolható
-    /// flag-eket (EventRequestFlags) birtokba vehesse.
+    /// Request GPIO output.
+    /// Takes the config by value to own the non-copyable
+    /// flags (EventRequestFlags).
     pub fn new(config: GpioConfig) -> io::Result<Self> {
         let mut chip = Chip::new(&config.chip).map_err(os_err)?;
         let line = chip.get_line(config.line).map_err(os_err)?;
@@ -59,15 +59,15 @@ impl Gpio {
 }
 
 impl GpioEvent {
-    /// GPIO interrupt kérése.
+    /// Request GPIO interrupt.
     pub fn new(config: GpioConfig) -> io::Result<Self> {
         let mut chip = Chip::new(&config.chip).map_err(os_err)?;
         let line = chip.get_line(config.line).map_err(os_err)?;
 
-        // Event figyelés beállítása
+        // Set up event monitoring
         let events = line
             .events(
-                LineRequestFlags::INPUT, // Interrupt csak bemeneten lehet
+                LineRequestFlags::INPUT, // Interrupts can only be on input
                 config.event_request_flags.unwrap_or(EventRequestFlags::RISING_EDGE),
                 "fpga-intr"
             )
@@ -94,7 +94,7 @@ pub fn program_fpga(opts: &ProgramOptions) -> io::Result<usize> {
     opts.board.program(opts)
 }
 
-/// Lattice iCE40 (Icebreaker) programozási szekvencia.
+/// Lattice iCE40 (Icebreaker) programming sequence.
 fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     // Clone gpio flags because GpioConfig contains non-Copy types
     let reset_conf = GpioConfig {
@@ -111,11 +111,11 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
         event_request_flags: None,
     };
 
-    // GPIO-k inicializálása (unwrap helyett ?)
+    // Initialize GPIOs (use ? instead of unwrap)
     let reset_pin = Gpio::new(reset_conf)?;
     let cs_pin = Gpio::new(cs_conf)?;
 
-    // SPI megnyitása
+    // Open SPI
     let mut spi = open_spi(&opts.spi_config)?;
 
     // Open the binary file
@@ -141,6 +141,7 @@ fn program_icebreaker(opts: &ProgramOptions) -> io::Result<usize> {
     let dummy_bytes = vec![0u8; 20];
     spi.write(&dummy_bytes)?;
     // Wait until CDONE is high
+    // In this example, we just wait a fixed time because we cant monitor CDONE right now
     //thread::sleep(Duration::from_secs(1));
     Ok(total_bytes)
 }
@@ -212,7 +213,7 @@ pub fn wait_interrupt_and_readwrite(
 ) -> io::Result<Vec<u8>> {
     println!("Waiting for rising edge on interrupt pin {}...", intr_gpio.line);
 
-    // Interrupt pin inicializálása
+    // Interrupt pin initialization
     let mut intr_event = GpioEvent::new(intr_gpio)?;
 
     // Wait for the event using iterator interface
